@@ -28,6 +28,30 @@ public sealed class NightTransition : MonoBehaviour
     readonly List<ulong> arrivalRoster=new List<ulong>();
     bool awaitingArrival,arrivalSent;string arrivalScene="";float nextPrepare;
     double revealAt;
+    const double MinimumNightLoadingSeconds=10;
+    double loadingStarted=-1;
+    RectTransform loadingSymbol;
+    int preparedScene=-1;
+    TerrainRockNavigation preparedNavigation;
+    double stableSince,lastPreparationFrame;
+    bool PrepareScene(string scene){
+        var active=SceneManager.GetActiveScene();
+        if(active.name!=scene)return false;
+        if(preparedScene!=active.handle){
+            preparedScene=active.handle;stableSince=lastPreparationFrame=Time.realtimeSinceStartupAsDouble;
+            var network=NetworkManager.Singleton;
+            // Enemy movement otherwise creates this surface only after BlocksGameplay clears.
+            preparedNavigation=network==null||!network.IsListening||network.IsServer?TerrainRockNavigation.ForScene(active):null;
+        }
+        double now=Time.realtimeSinceStartupAsDouble;
+        if(now-lastPreparationFrame>.5)stableSince=now;
+        lastPreparationFrame=now;
+        if(preparedNavigation!=null&&!preparedNavigation.Ready){stableSince=now;return false;}
+        return now-stableSince>=1;
+    }
+    void ShowLoading(){if(loadingStarted<0)loadingStarted=Time.realtimeSinceStartupAsDouble;loadingSymbol.gameObject.SetActive(true);}
+    void HideLoading(){loadingSymbol.gameObject.SetActive(false);loadingStarted=-1;}
+    bool LoadingDelayComplete=>loadingStarted<0||Time.realtimeSinceStartupAsDouble-loadingStarted>=MinimumNightLoadingSeconds;
     Image curtain;TMP_Text title;Camera loadingCamera;NetworkManager manager;CustomMessagingManager messages;
     Coroutine animation;readonly HashSet<ulong> covered=new HashSet<ulong>();
     int token,nextToken;string expected="";bool busy,localCovered,readySent,showEight,wasOnline,revealing;float nextBroadcast,coverStarted;
@@ -46,6 +70,17 @@ public sealed class NightTransition : MonoBehaviour
         var black=new GameObject("Black curtain",typeof(RectTransform),typeof(Image));black.transform.SetParent(root.transform,false);var rect=black.GetComponent<RectTransform>();rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=rect.offsetMax=Vector2.zero;curtain=black.GetComponent<Image>();curtain.color=Color.clear;curtain.raycastTarget=false;
         var text=new GameObject("Centered night card",typeof(RectTransform),typeof(TextMeshProUGUI));text.transform.SetParent(root.transform,false);var tr=text.GetComponent<RectTransform>();tr.anchorMin=new Vector2(.1f,.35f);tr.anchorMax=new Vector2(.9f,.65f);tr.offsetMin=tr.offsetMax=Vector2.zero;
         title=text.GetComponent<TextMeshProUGUI>();title.font=TMP_Settings.defaultFontAsset;title.fontSize=80;title.alignment=TextAlignmentOptions.Center;title.color=Color.clear;title.raycastTarget=false;
+        BuildLoadingSymbol(root.transform);
+    }
+    void BuildLoadingSymbol(Transform parent){
+        var root=new GameObject("Loading symbol",typeof(RectTransform));root.transform.SetParent(parent,false);
+        loadingSymbol=root.GetComponent<RectTransform>();loadingSymbol.anchorMin=loadingSymbol.anchorMax=new Vector2(.5f,.18f);loadingSymbol.sizeDelta=new Vector2(64,64);
+        for(int i=0;i<8;i++){
+            var dot=new GameObject("Loading dot",typeof(RectTransform),typeof(Image));dot.transform.SetParent(root.transform,false);
+            var rect=dot.GetComponent<RectTransform>();rect.sizeDelta=new Vector2(7,7);float angle=i*Mathf.PI/4;rect.anchoredPosition=new Vector2(Mathf.Cos(angle),Mathf.Sin(angle))*24;
+            var image=dot.GetComponent<Image>();image.color=new Color(1,1,1,.2f+.8f*i/7);image.raycastTarget=false;
+        }
+        root.SetActive(false);
     }
     void Bind(){
         var current=NetworkManager.Singleton;
@@ -57,6 +92,7 @@ public sealed class NightTransition : MonoBehaviour
     void Unbind(){if(messages!=null){messages.UnregisterNamedMessageHandler(BeginMessage);messages.UnregisterNamedMessageHandler(ReadyMessage);messages.UnregisterNamedMessageHandler(RevealMessage);messages.UnregisterNamedMessageHandler(CancelMessage);messages.UnregisterNamedMessageHandler(MenuMessage);messages.UnregisterNamedMessageHandler(PrepareMessage);messages.UnregisterNamedMessageHandler(ArrivedMessage);}messages=null;manager=null;}
     void Update(){
         Bind();
+        if(loadingSymbol.gameObject.activeSelf)loadingSymbol.Rotate(0,0,-180*Time.unscaledDeltaTime);
         if(wasOnline&&(manager==null||!manager.IsListening)){
             wasOnline=false;Unbind();if(expected!="MainMenu")CancelLocal();
         }
@@ -68,6 +104,8 @@ public sealed class NightTransition : MonoBehaviour
         if(mode!=LoadSceneMode.Single)return;
         if(IsNightScene(scene.name)&&(!string.IsNullOrEmpty(expected)||scene.path.StartsWith("Assets/Scenes/",StringComparison.Ordinal))){
             busy=true;SetBlack(1);SetTitle("",0);
+            // Count the visible hold after scene activation, not during the blocking load.
+            loadingStarted=Time.realtimeSinceStartupAsDouble;preparedScene=-1;ShowLoading();
             // A direct/offline Play also gets the correct night number.
             if(string.IsNullOrEmpty(expected)){expected=scene.name;BeginReveal(scene.name);}
         }else if(scene.name=="MainMenu"){
@@ -80,13 +118,16 @@ public sealed class NightTransition : MonoBehaviour
     void StartCover(int id,string scene,bool eight){
         if(token==id&&busy){if(localCovered)SendReady();return;}
         if(animation!=null)StopCoroutine(animation);
-        token=id;expected=scene;showEight=eight;busy=true;localCovered=readySent=revealing=false;AllPeersCovered=false;ResetArrival();coverStarted=Time.realtimeSinceStartup;
+        preparedScene=-1;preparedNavigation=null;HideLoading();token=id;expected=scene;showEight=eight;busy=true;localCovered=readySent=revealing=false;AllPeersCovered=false;ResetArrival();coverStarted=Time.realtimeSinceStartup;
         animation=StartCoroutine(Cover());
     }
     IEnumerator Cover(){
         SetTitle("",0);yield return Fade(curtain.color.a,1,.8f);
         if(showEight){EightAmCards++;SetTitle("8 AM",1);yield return new WaitForSecondsRealtime(1.25f);float elapsed=0;while(elapsed<.35f){elapsed+=Time.unscaledDeltaTime;SetTitle("8 AM",1-Mathf.Clamp01(elapsed/.35f));yield return null;}}
-        SetTitle("",0);yield return new WaitForSecondsRealtime(.4f);
+        SetTitle("",0);if(IsNightScene(expected))ShowLoading();
+        // Present the loading symbol before allowing the scene load to block rendering.
+        yield return null;yield return null;
+        yield return new WaitForSecondsRealtime(.4f);
         localCovered=true;CompletedCovers++;SendReady();animation=null;
     }
     public IEnumerator CoverForLoad(string scene,bool eightAm){
@@ -118,6 +159,7 @@ public sealed class NightTransition : MonoBehaviour
     void ResetArrival(){awaitingArrival=arrivalSent=false;arrivalScene="";arrivalRoster.Clear();arrived.Clear();AllPeersLoaded=false;revealAt=0;}
     public bool LocalSceneReady(string scene){
         if(SceneManager.GetActiveScene().name!=scene)return false;
+        if(!PrepareScene(scene))return false;
         var nm=NetworkManager.Singleton;
         if(nm==null||!nm.IsListening)return FindFirstObjectByType<PlayerController>()?.PresentationReady==true;
         var clock=NightTimeManager.Instance;
@@ -179,7 +221,7 @@ public sealed class NightTransition : MonoBehaviour
             SetRoster(new List<ulong>(manager.ConnectedClientsIds));
             if(Time.realtimeSinceStartup>=nextPrepare){nextPrepare=Time.realtimeSinceStartup+.4f;BroadcastPrepare();}
         }
-        if(!arrivalSent&&LocalSceneReady(arrivalScene)){
+        if(!arrivalSent&&LocalSceneReady(arrivalScene)&&LoadingDelayComplete){
             arrivalSent=true;
             if(manager.IsServer)arrived.Add(manager.LocalClientId);
             else using(var writer=new FastBufferWriter(256,Allocator.Temp)){writer.WriteValueSafe(token);writer.WriteValueSafe(arrivalScene);messages.SendNamedMessage(ArrivedMessage,NetworkManager.ServerClientId,writer,NetworkDelivery.ReliableSequenced);}
@@ -210,7 +252,8 @@ public sealed class NightTransition : MonoBehaviour
             }
             bool scheduled=revealAt>0&&NetworkManager.Singleton!=null&&NetworkManager.Singleton.IsListening;
             if(scheduled)while(NetworkManager.Singleton.ServerTime.Time<revealAt)yield return null;
-            SetTitle(NightTitle(scene),1);NightCards++;
+            while(!LoadingDelayComplete)yield return null;
+            HideLoading();SetTitle(NightTitle(scene),1);NightCards++;
             if(scheduled)while(NetworkManager.Singleton.ServerTime.Time<revealAt+1.25)yield return null;
             else yield return new WaitForSecondsRealtime(1.25f);
             SetTitle("",0);
@@ -222,7 +265,7 @@ public sealed class NightTransition : MonoBehaviour
     }
     public void Cancel(){if(manager!=null&&manager.IsServer&&messages!=null)using(var writer=new FastBufferWriter(4,Allocator.Temp)){writer.WriteValueSafe(token);foreach(var id in manager.ConnectedClientsIds)if(id!=manager.LocalClientId)messages.SendNamedMessage(CancelMessage,id,writer,NetworkDelivery.ReliableSequenced);}CancelLocal();}
     void OnCancel(ulong sender,FastBufferReader reader){if(sender!=NetworkManager.ServerClientId)return;reader.ReadValueSafe(out int id);if(id==token)CancelLocal();}
-    void CancelLocal(){if(animation!=null)StopCoroutine(animation);animation=null;busy=localCovered=revealing=false;ResetArrival();expected="";SetTitle("",0);SetBlack(0);}
+    void CancelLocal(){if(animation!=null)StopCoroutine(animation);animation=null;busy=localCovered=revealing=false;ResetArrival();expected="";preparedScene=-1;preparedNavigation=null;HideLoading();SetTitle("",0);SetBlack(0);}
     public void ReturnPartyToMenu(){
         if(manager!=null&&manager.IsServer&&messages!=null)using(var writer=new FastBufferWriter(4,Allocator.Temp)){writer.WriteValueSafe(token);foreach(var id in manager.ConnectedClientsIds)if(id!=manager.LocalClientId)messages.SendNamedMessage(MenuMessage,id,writer,NetworkDelivery.ReliableSequenced);}
         StartCoroutine(ReturnLocal());

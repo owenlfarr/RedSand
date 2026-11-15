@@ -13,6 +13,7 @@ public sealed class PlayerSettingsUI : MonoBehaviour
     private const string Prefix = "RedSand.Settings.";
     public static int VolumeRevision { get; private set; }
     public static float PreferredVolume => Mathf.Clamp01(PlayerPrefs.GetFloat(Prefix + "Volume", AudioListener.volume));
+    public static float PreferredMusicVolume => Mathf.Clamp01(PlayerPrefs.GetFloat(Prefix + "MusicVolume", 1f));
     private static PlayerSettingsUI instance;
     private readonly List<Vector2Int> resolutions = new List<Vector2Int>();
     private readonly int[] caps = { -1, 60, 90, 120, 144, 165, 240 };
@@ -20,7 +21,7 @@ public sealed class PlayerSettingsUI : MonoBehaviour
     private readonly string[] modeNames = { "BORDERLESS", "WINDOWED", "FULLSCREEN" };
     private RectTransform panel;
     private TMP_FontAsset font;
-    private TMP_Text resolutionValue, modeValue, vsyncValue, capValue, fpsValue, volumeValue, notice, applyText, fpsText;
+    private TMP_Text resolutionValue, modeValue, vsyncValue, capValue, fpsValue, volumeValue, musicVolumeValue, notice, applyText, fpsText;
     private Button applyButton;
     private int selectedResolution, selectedMode, capIndex;
     private bool showFps, awaitingConfirmation;
@@ -161,41 +162,54 @@ public sealed class PlayerSettingsUI : MonoBehaviour
     private void Build(GameObject settingsPanel)
     {
         panel = settingsPanel.GetComponent<RectTransform>();
-        panel.sizeDelta = new Vector2(720f, 860f);
+        panel.sizeDelta = new Vector2(720f, 1000f);
         TMP_Text existing = settingsPanel.GetComponentInChildren<TMP_Text>(true);
         font = existing != null ? existing.font : TMP_Settings.defaultFontAsset;
-        MoveExisting("Title", new Vector2(0f, 382f), new Vector2(640f, 52f));
-        MoveExisting("SensitivityLabel", new Vector2(-95f, 300f), new Vector2(390f, 36f));
-        MoveExisting("SensitivityValue", new Vector2(240f, 300f), new Vector2(110f, 36f));
-        MoveExisting("SensitivitySlider", new Vector2(0f, 250f), new Vector2(580f, 32f));
-        MoveExisting("SettingsBackButton", new Vector2(0f, -370f), new Vector2(220f, 44f));
+        MoveExisting("Title", new Vector2(0f, 452f), new Vector2(640f, 52f));
+        MoveExisting("SensitivityLabel", new Vector2(-95f, 370f), new Vector2(390f, 36f));
+        MoveExisting("SensitivityValue", new Vector2(240f, 370f), new Vector2(110f, 36f));
+        MoveExisting("SensitivitySlider", new Vector2(0f, 320f), new Vector2(580f, 32f));
+        MoveExisting("SettingsBackButton", new Vector2(0f, -440f), new Vector2(220f, 44f));
         GameObject content = new GameObject("DisplayOptions", typeof(RectTransform));
         content.transform.SetParent(panel, false);
         RectTransform root = content.GetComponent<RectTransform>();
         root.anchorMin = root.anchorMax = root.pivot = new Vector2(.5f, .5f);
         root.sizeDelta = panel.sizeDelta;
-        Text(root, "Hint", "CLICK AN OPTION TO CHANGE IT", new Vector2(0f, 200f), new Vector2(600f, 25f), 13f, TextAlignmentOptions.Center);
-        resolutionValue = Row(root, "RESOLUTION", 150f, CycleResolution);
-        modeValue = Row(root, "DISPLAY MODE", 90f, () => { if (awaitingConfirmation) return; selectedMode = (selectedMode + 1) % modes.Length; Refresh(); });
-        vsyncValue = Row(root, "VSYNC", 30f, () => { QualitySettings.vSyncCount = QualitySettings.vSyncCount == 0 ? 1 : 0; SaveInt("VSync", QualitySettings.vSyncCount); Refresh(); });
-        capValue = Row(root, "FPS LIMIT", -30f, () => { capIndex = (capIndex + 1) % caps.Length; Application.targetFrameRate = caps[capIndex]; SaveInt("FrameCap", caps[capIndex]); Refresh(); });
-        fpsValue = Row(root, "FPS COUNTER", -90f, () => { showFps = !showFps; SaveInt("FPS", showFps ? 1 : 0); Refresh(); });
-        Text(root, "VolumeLabel", "GAME VOLUME", new Vector2(-150f, -150f), new Vector2(280f, 32f), 18f, TextAlignmentOptions.Left);
-        volumeValue = Text(root, "VolumeValue", "", new Vector2(240f, -150f), new Vector2(100f, 32f), 18f, TextAlignmentOptions.Right);
+        Text(root, "Hint", "CLICK AN OPTION TO CHANGE IT", new Vector2(0f, 270f), new Vector2(600f, 25f), 13f, TextAlignmentOptions.Center);
+        resolutionValue = Row(root, "RESOLUTION", 220f, CycleResolution);
+        modeValue = Row(root, "DISPLAY MODE", 160f, () => { if (awaitingConfirmation) return; selectedMode = (selectedMode + 1) % modes.Length; Refresh(); });
+        vsyncValue = Row(root, "VSYNC", 100f, () => { QualitySettings.vSyncCount = QualitySettings.vSyncCount == 0 ? 1 : 0; SaveInt("VSync", QualitySettings.vSyncCount); Refresh(); });
+        capValue = Row(root, "FPS LIMIT", 40f, () => { capIndex = (capIndex + 1) % caps.Length; Application.targetFrameRate = caps[capIndex]; SaveInt("FrameCap", caps[capIndex]); Refresh(); });
+        fpsValue = Row(root, "FPS COUNTER", -20f, () => { showFps = !showFps; SaveInt("FPS", showFps ? 1 : 0); Refresh(); });
+        Text(root, "VolumeLabel", "GAME VOLUME", new Vector2(-150f, -80f), new Vector2(280f, 32f), 18f, TextAlignmentOptions.Left);
+        volumeValue = Text(root, "VolumeValue", "", new Vector2(240f, -80f), new Vector2(100f, 32f), 18f, TextAlignmentOptions.Right);
         // Clone the already configured slider so its navigation, handle and fill remain familiar.
         Slider source = settingsPanel.transform.Find("SensitivitySlider").GetComponent<Slider>();
         Slider volume = Instantiate(source, root);
         volume.name = "GameVolumeSlider";
         volume.onValueChanged = new Slider.SliderEvent();
         volume.minValue = 0f; volume.maxValue = 1f;
-        Rect(volume.gameObject, new Vector2(0f, -196f), new Vector2(580f, 30f));
+        Rect(volume.gameObject, new Vector2(0f, -126f), new Vector2(580f, 30f));
         volume.SetValueWithoutNotify(PreferredVolume);
         volume.onValueChanged.AddListener(value => {
             if (!AudioListener.pause) AudioListener.volume = value;
             PlayerPrefs.SetFloat(Prefix + "Volume", value); VolumeRevision++; PlayerPrefs.Save(); Refresh();
         });
-        notice = Text(root, "DisplayNotice", "", new Vector2(0f, -260f), new Vector2(640f, 55f), 14f, TextAlignmentOptions.Center);
-        applyButton = Button(root, "ApplyDisplay", new Vector2(0f, -320f), new Vector2(320f, 44f), ApplyDisplay, out applyText);
+        Text(root, "MusicVolumeLabel", "MUSIC VOLUME", new Vector2(-150f, -190f), new Vector2(280f, 32f), 18f, TextAlignmentOptions.Left);
+        musicVolumeValue = Text(root, "MusicVolumeValue", "", new Vector2(240f, -190f), new Vector2(100f, 32f), 18f, TextAlignmentOptions.Right);
+        Slider music = Instantiate(source, root);
+        music.name = "MusicVolumeSlider";
+        music.onValueChanged = new Slider.SliderEvent();
+        music.minValue = 0f; music.maxValue = 1f;
+        Rect(music.gameObject, new Vector2(0f, -236f), new Vector2(580f, 30f));
+        music.SetValueWithoutNotify(PreferredMusicVolume);
+        music.onValueChanged.AddListener(value => {
+            PlayerPrefs.SetFloat(Prefix + "MusicVolume", value); PlayerPrefs.Save();
+            foreach (var track in FindObjectsByType<MusicVolume>(FindObjectsInactive.Include, FindObjectsSortMode.None)) track.ApplyVolume();
+            Refresh();
+        });
+        notice = Text(root, "DisplayNotice", "", new Vector2(0f, -320f), new Vector2(640f, 55f), 14f, TextAlignmentOptions.Center);
+        applyButton = Button(root, "ApplyDisplay", new Vector2(0f, -390f), new Vector2(320f, 44f), ApplyDisplay, out applyText);
         Refresh();
     }
 
@@ -279,6 +293,7 @@ public sealed class PlayerSettingsUI : MonoBehaviour
         modeValue.text = modeNames[selectedMode]; vsyncValue.text = QualitySettings.vSyncCount > 0 ? "ON" : "OFF";
         capValue.text = (caps[capIndex] < 0 ? "UNLIMITED" : caps[capIndex].ToString()) + (QualitySettings.vSyncCount > 0 ? " (VSYNC)" : "");
         fpsValue.text = showFps ? "ON" : "OFF"; volumeValue.text = Mathf.RoundToInt(PreferredVolume * 100f) + "%";
+        musicVolumeValue.text = Mathf.RoundToInt(PreferredMusicVolume * 100f) + "%";
         applyText.text = awaitingConfirmation ? "KEEP DISPLAY CHANGES" : "APPLY DISPLAY";
         notice.text = awaitingConfirmation ? "Confirm display changes within 15 seconds." : "Display changes require Apply. Other options save immediately.\nVSync takes priority over the FPS limit.";
     }

@@ -98,7 +98,6 @@ public class PlayerController : NetworkBehaviour
 
     private void Start()
     {
-        if (GetComponent<PlayerSurfaceAudio>() == null) gameObject.AddComponent<PlayerSurfaceAudio>();
         if (GetComponent<RockThrower>() == null) gameObject.AddComponent<RockThrower>();
         if (GetComponent<BunkerTablet>() == null) gameObject.AddComponent<BunkerTablet>();
         if (GetComponent<FirstPersonHeadVisibility>() == null) gameObject.AddComponent<FirstPersonHeadVisibility>();

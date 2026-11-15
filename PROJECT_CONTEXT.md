@@ -1,5 +1,13 @@
 # RedSand project context
 
+## Menu music and night-entry preparation (2026-11-15)
+
+- MainMenu loops `I fell like im falling.wav` at base volume 0.5. MusicVolume applies a separately saved Music Volume slider in menu and in-game settings; Game Volume remains the master listener gain.
+- Night loading indicator stays black for at least ten seconds after scene activation, prebuilds host/offline terrain navigation, and waits for navigation readiness and one second without a frame gap over 0.5 seconds before player-arrival acknowledgements. First-person body meshes are prepared in Start.
+- Astronaut walking/running strafe blend trees retained; visual child turns smoothly up to 30 degrees into lateral movement.
+- Player boot/jump/landing sounds disabled at user request. Uploaded footstep source assets retained for possible future use.
+- Current gameplay scripts compile with cached Unity references; diff whitespace checks pass. These changes have not had a new Unity runtime, multiplayer, audio listening or release-build verification. Prior four-player evidence predates these changes.
+
 ## Four-player crews (2026-11-10)
 
 - Four total players, shared lobby cap/counters, runtime fourth menu astronaut/name, and 1?4 subtitle. Registered the existing first spawn marker in all five campaign scenes; preserved geometry and network identities. Stress display includes four outside crew, retaining its severity scale and 512-byte snapshot.

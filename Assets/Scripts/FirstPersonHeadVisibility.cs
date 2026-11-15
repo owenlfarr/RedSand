@@ -95,6 +95,13 @@ public class FirstPersonHeadVisibility : MonoBehaviour
         return index >= 0 && index < excluded.Length && excluded[index] ? weight : 0f;
     }
 
+    void Start()
+    {
+        bool online=NetworkManager.Singleton!=null&&NetworkManager.Singleton.IsListening;
+        if(!online||(identity!=null&&identity.IsSpawned&&identity.IsOwner))
+            if(!initialized)BuildMeshes();
+    }
+
     void OnEnable()
     {
         Camera.onPreCull += BeforeCamera;

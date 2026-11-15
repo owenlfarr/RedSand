@@ -8,6 +8,24 @@ public class PlayerBodyAnimator : MonoBehaviour
 {
     public Animator bodyAnimator;
     public float animationDampTime=.1f;
+    [Tooltip("Visual heading into sideways movement; strafe clips still supply the lateral footwork.")]
+    [Range(0,45)] public float strafeTurnAngle=30f;
+    public float modelTurnSpeed=240f;
+    Transform visualRoot;Quaternion visualRestRotation;float visualYaw;
+    void CacheVisualRoot(){
+        if(bodyAnimator==null||bodyAnimator.transform==transform)return;
+        if(visualRoot==bodyAnimator.transform)return;
+        visualRoot=bodyAnimator.transform;visualRestRotation=visualRoot.localRotation;visualYaw=0;
+    }
+    void TurnModel(Vector2 move,bool suppressed){
+        CacheVisualRoot();if(visualRoot==null)return;
+        // Move remains camera-relative so diagonal input retains the matching strafe blend.
+        // Rotate only the visual child: mouse heading, camera and network root stay independent.
+        float target=suppressed?0:move.x*strafeTurnAngle;
+        visualYaw=Mathf.MoveTowardsAngle(visualYaw,target,modelTurnSpeed*Time.deltaTime);
+        visualRoot.localRotation=Quaternion.AngleAxis(visualYaw,Vector3.up)*visualRestRotation;
+    }
+    void OnDisable(){if(visualRoot!=null)visualRoot.localRotation=visualRestRotation;visualYaw=0;}
     static readonly int X=Animator.StringToHash("velocityX"),Z=Animator.StringToHash("velocityZ"),Gait=Animator.StringToHash("gait"),JumpTime=Animator.StringToHash("jumpTime");
     static readonly int Locomotion=Animator.StringToHash("Base Layer.Locomotion"),Jump=Animator.StringToHash("Base Layer.Jump");
     PlayerController player;NetworkPlayerMovementState movement;
@@ -32,6 +50,7 @@ public class PlayerBodyAnimator : MonoBehaviour
         bodyAnimator.SetFloat(JumpTime,Mathf.Clamp01(phase));
         if(!initialized){bodyAnimator.Play(jump?Jump:Locomotion,0,jump?phase:0);initialized=true;}
         else if(jump!=jumping)bodyAnimator.CrossFadeInFixedTime(jump?Jump:Locomotion,jump?.06f:.1f,0);
+        TurnModel(move,state.Suppressed);
         jumping=jump;
     }
 }
