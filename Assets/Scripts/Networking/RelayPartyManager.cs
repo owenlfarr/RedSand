@@ -60,11 +60,8 @@ namespace Networking
         [SerializeField] private TextMeshPro player4NameText;
         [SerializeField] private bool disableAstronautAnimatorsInMenu = false;
         [SerializeField] private bool floatAstronautsInMenu = true;
-        [SerializeField] private Vector2 astronautFloatBounds = new Vector2(1.25f, 0.65f);
-        [SerializeField] private Vector2 astronautFloatSpeedRange = new Vector2(0.18f, 0.34f);
-        [SerializeField] private float astronautFloatBobAmplitude = 0.08f;
-        [SerializeField] private float astronautFloatBobSpeed = 1.4f;
-        [SerializeField] private Vector2 astronautRotationSpeedRange = new Vector2(8f, 16f);
+        [SerializeField] private float astronautFloatHeight = 0.06f;
+        [SerializeField] private float astronautFloatSpeed = 0.85f;
 
         [Header("UI Runtime State")]
         [SerializeField] private string latestJoinCode = "";
@@ -1936,13 +1933,13 @@ namespace Networking
                 astronautFloatOffsets[i] = Vector2.zero;
                 astronautRotationOffsets[i] = 0f;
 
-                float speed = Mathf.Lerp(astronautFloatSpeedRange.x, astronautFloatSpeedRange.y, (i + 1f) / astronautVisualSlots.Length);
-                float xDirection = i % 2 == 0 ? 1f : -1f;
-                float yDirection = i == 1 ? -1f : 1f;
-                astronautFloatVelocities[i] = new Vector2(speed * xDirection, speed * 0.72f * yDirection);
-                float rotationSpeed = Mathf.Lerp(astronautRotationSpeedRange.x, astronautRotationSpeedRange.y, i / Mathf.Max(1f, astronautVisualSlots.Length - 1f));
-                astronautRotationSpeeds[i] = rotationSpeed * (i % 2 == 0 ? 1f : -1f);
                 astronautFloatInitialized[i] = true;
+
+                if (visual.GetComponent<MenuAstronautIdle>() == null)
+                {
+                    MenuAstronautIdle idle = visual.AddComponent<MenuAstronautIdle>();
+                    idle.PhaseOffset = i * 0.73f;
+                }
             }
         }
 
@@ -1963,30 +1960,12 @@ namespace Networking
                     continue;
                 }
 
-                Vector2 offset = astronautFloatOffsets[i] + astronautFloatVelocities[i] * Time.deltaTime;
-                Vector2 velocity = astronautFloatVelocities[i];
-
-                if (Mathf.Abs(offset.x) > astronautFloatBounds.x)
-                {
-                    offset.x = Mathf.Sign(offset.x) * astronautFloatBounds.x;
-                    velocity.x = -velocity.x;
-                }
-
-                if (Mathf.Abs(offset.y) > astronautFloatBounds.y)
-                {
-                    offset.y = Mathf.Sign(offset.y) * astronautFloatBounds.y;
-                    velocity.y = -velocity.y;
-                }
-
-                astronautFloatOffsets[i] = offset;
-                astronautFloatVelocities[i] = velocity;
-
-                float bob = Mathf.Sin((Time.time + i * 0.73f) * astronautFloatBobSpeed) * astronautFloatBobAmplitude;
-                Vector3 basePosition = astronautBaseLocalPositions[i];
-                visual.transform.localPosition = basePosition + new Vector3(offset.x, offset.y + bob, 0f);
-
-                astronautRotationOffsets[i] = Mathf.Repeat(astronautRotationOffsets[i] + astronautRotationSpeeds[i] * Time.deltaTime, 360f);
-                visual.transform.localRotation = astronautBaseLocalRotations[i] * Quaternion.Euler(0f, astronautRotationOffsets[i], 0f);
+                // Bob the whole display anchor while MenuAstronautIdle moves only the
+                // humanoid bones below it. The name tag follows the astronaut naturally.
+                float phase = Time.time * astronautFloatSpeed + i * 0.73f;
+                float bob = Mathf.Sin(phase) * astronautFloatHeight;
+                visual.transform.localPosition = astronautBaseLocalPositions[i] + Vector3.up * bob;
+                visual.transform.localRotation = astronautBaseLocalRotations[i];
             }
 
             KeepNameTagsReadable();
