@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 using System.Collections;
+using System.Collections.Generic;
 using TMPro;
 using Unity.Netcode;
 
@@ -783,14 +784,40 @@ public class ZombieAI : NetworkBehaviour
         focusedSearchAmount = FocusedSearchAmountNetwork.Value;
     }
 
+    readonly Dictionary<Light, bool> defenseLightStates = new Dictionary<Light, bool>();
+    bool defenseLightsHidden;
+
+    void SetDefenseLightsHidden(bool hidden)
+    {
+        if (hidden == defenseLightsHidden) return;
+        defenseLightsHidden = hidden;
+        if (hidden)
+        {
+            defenseLightStates.Clear();
+            foreach (var light in GetComponentsInChildren<Light>(true))
+            {
+                defenseLightStates[light] = light.enabled;
+                light.enabled = false;
+            }
+        }
+        else
+        {
+            foreach (var entry in defenseLightStates)
+                if (entry.Key != null) entry.Key.enabled = entry.Value;
+            defenseLightStates.Clear();
+        }
+    }
+
     void ApplyNeutralizedVisuals(bool neutralized)
     {
+        SetDefenseLightsHidden(neutralized);
         SetRendererVisibility(!neutralized && IsWithinVisibleDistance());
     }
 
     private void UpdateDistanceVisibility()
     {
         bool neutralized = IsNetworkSessionActive() && IsSpawned && IsNeutralizedNetwork.Value;
+        SetDefenseLightsHidden(neutralized);
         SetRendererVisibility(!neutralized && IsWithinVisibleDistance());
     }
 

@@ -95,7 +95,7 @@ public sealed class EyeMonster : NetworkBehaviour
     bool Alive(NetworkObject player) => player!=null && player.IsSpawned && player.TryGetComponent<NetworkOxygenState>(out var life) && !life.IsDead.Value;
     void Update()
     {
-        if (NightTransition.BlocksGameplay) return;
+        if (NightTransition.BlocksGameplay) { steps.Stop(); return; }
         if(ActiveSession)
         {
             if(!IsSpawned)return;
@@ -211,7 +211,7 @@ public sealed class EyeMonster : NetworkBehaviour
         bool frozen=localMode==(int)Mode.Frozen;
         foreach(var a in animators) { if(!a.enabled)continue; if(ActiveSession&&IsSpawned) { a.speed=0; a.Play(AnimationMode.Value==(int)Mode.Chasing?"Chase":"Roam",0,AnimationPhase.Value);a.Update(0); }
             else { a.SetBool("Chasing",localMode==(int)Mode.Chasing); a.speed=frozen?0f:(localMode==(int)Mode.Chasing?1.4f:1f); } }
-        if(frozen){steps.Stop();heardStep=StepSequence.Value;nextStep=0;return;}
+        if(frozen || SuppressLocalFootsteps()){steps.Stop();heardStep=StepSequence.Value;nextStep=0;return;}
         if(ActiveSession && IsSpawned)
         {
             if(heardStep!=StepSequence.Value) { heardStep=StepSequence.Value; PlayStep(); }
@@ -221,8 +221,16 @@ public sealed class EyeMonster : NetworkBehaviour
             PlayStep(); nextStep=Time.time+(localMode==(int)Mode.Chasing?0.2f:0.6f);
         }
     }
+    bool SuppressLocalFootsteps() => PlayerDeathSpectator.SuppressLocalMonsterFootsteps;
+
+    void OnDisable()
+    {
+        if (steps != null) steps.Stop();
+    }
+
     void PlayStep()
     {
+        if (SuppressLocalFootsteps()) { steps.Stop(); return; }
         var camera = Camera.main;
         if(camera == null || footstep == null)return;
         Vector3 origin = transform.position + Vector3.up * 0.5f;

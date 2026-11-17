@@ -130,7 +130,11 @@ public class SurveyorMonster : NetworkBehaviour
         audioSource.playOnAwake = false;
 
         movementAudioSource = gameObject.AddComponent<AudioSource>();
-        movementAudioSource.spatialBlend = 0f;
+        movementAudioSource.spatialBlend = 1f;
+        movementAudioSource.minDistance = 2f;
+        movementAudioSource.maxDistance = 35f;
+        movementAudioSource.rolloffMode = AudioRolloffMode.Linear;
+        movementAudioSource.dopplerLevel = 0f;
         movementAudioSource.playOnAwake = false;
         movementAudioSource.loop = true;
         currentDistance = startingDistance;
@@ -209,7 +213,7 @@ public class SurveyorMonster : NetworkBehaviour
             else
             {
                 ApplyNetworkStateToClient();
-                UpdateMovementSound();
+
                 CheckProximitySound();
             }
 
@@ -221,8 +225,8 @@ public class SurveyorMonster : NetworkBehaviour
 
     readonly YellerPursuit yeller=new YellerPursuit();
     bool FollowYeller(){
-        if(yeller.Tick(this,CollisionMotor(),aggressiveSpeed,out var called)){playerTransform=called.transform;isCurrentlyMoving=true;currentDistance=Vector3.Distance(transform.position,objectiveTransform.position);UpdateMovementSound();return true;}
-        if(yeller.Released){currentDistance=Vector3.Distance(transform.position,objectiveTransform.position);isCurrentlyMoving=false;UpdateMovementSound();}
+        if(yeller.Tick(this,CollisionMotor(),aggressiveSpeed,out var called)){playerTransform=called.transform;isCurrentlyMoving=true;currentDistance=Vector3.Distance(transform.position,objectiveTransform.position);return true;}
+        if(yeller.Released){currentDistance=Vector3.Distance(transform.position,objectiveTransform.position);isCurrentlyMoving=false;}
         return false;
     }
     void UpdateServerState()
@@ -323,14 +327,12 @@ public class SurveyorMonster : NetworkBehaviour
         if (isPowerOut)
         {
             isCurrentlyMoving = false;
-            UpdateMovementSound();
             return;
         }
 
         if (!isRetreating && timeSinceLastRadarCheck < activationDelay)
         {
             isCurrentlyMoving = false;
-            UpdateMovementSound();
             return;
         }
 
@@ -362,8 +364,6 @@ public class SurveyorMonster : NetworkBehaviour
             isCurrentlyMoving = true;
         }
 
-        UpdateMovementSound();
-
         if (currentDistance != previousDistance)
         {
             Vector3 directionAway = (transform.position - objectiveTransform.position).normalized;
@@ -378,6 +378,29 @@ public class SurveyorMonster : NetworkBehaviour
         }
     }
 
+    Vector3 previousAudioPosition;
+    bool audioPositionReady;
+    bool movedSinceLastAudioUpdate;
+    float lastAudioMovementTime = float.NegativeInfinity;
+
+    void LateUpdate()
+    {
+        if (audioPositionReady && Vector3.ProjectOnPlane(transform.position - previousAudioPosition, Vector3.up).sqrMagnitude > .000001f)
+            lastAudioMovementTime = Time.unscaledTime;
+        // Replicated positions arrive less often than rendered frames.
+        movedSinceLastAudioUpdate = audioPositionReady && Time.unscaledTime - lastAudioMovementTime < .15f;
+        previousAudioPosition = transform.position;
+        audioPositionReady = true;
+        UpdateMovementSound();
+    }
+
+    void OnDisable()
+    {
+        if (movementAudioSource != null) movementAudioSource.Stop();
+        audioPositionReady = false;
+        lastAudioMovementTime = float.NegativeInfinity;
+    }
+
     void UpdateMovementSound()
     {
         if (movementSound == null || movementAudioSource == null)
@@ -385,14 +408,16 @@ public class SurveyorMonster : NetworkBehaviour
             return;
         }
 
-        if (isCurrentlyMoving && !movementAudioSource.isPlaying)
+        bool audible = isCurrentlyMoving && movedSinceLastAudioUpdate && !hasKilled &&
+            !NightTransition.BlocksGameplay && !PlayerDeathSpectator.SuppressLocalMonsterFootsteps;
+        if (audible && !movementAudioSource.isPlaying)
         {
             movementAudioSource.clip = movementSound;
             movementAudioSource.volume = 0.3f;
             movementAudioSource.Play();
             Debug.Log("<color=cyan>[Surveyor]</color> Movement sound started - it's advancing...");
         }
-        else if (!isCurrentlyMoving && movementAudioSource.isPlaying)
+        else if (!audible && movementAudioSource.isPlaying)
         {
             movementAudioSource.Stop();
         }
@@ -584,7 +609,7 @@ public class SurveyorMonster : NetworkBehaviour
         transform.rotation = Quaternion.Euler(0, YellerYaw.Value, 0);
     }
 
-    public override void OnNetworkDespawn() { if (Instance == this) Instance = null; }
+    public override void OnNetworkDespawn() { if (movementAudioSource != null) movementAudioSource.Stop(); audioPositionReady = false; if (Instance == this) Instance = null; }
     public override void OnDestroy()
     {
         if (Instance == this) Instance = null;

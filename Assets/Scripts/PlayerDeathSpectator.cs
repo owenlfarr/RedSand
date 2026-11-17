@@ -43,6 +43,25 @@ public class PlayerDeathSpectator : MonoBehaviour
     public bool IsSpectating => activeSpectatorCamera != null && activeSpectatorCamera.enabled && activeSpectateTarget != null;
     public ulong SpectatedClientId => activeSpectateTarget != null ? activeSpectateTarget.OwnerClientId : ulong.MaxValue;
 
+    public static bool SuppressLocalMonsterFootsteps
+    {
+        get
+        {
+            var manager = NetworkManager.Singleton;
+            if (manager != null && manager.IsListening)
+            {
+                var owner = manager.LocalClient?.PlayerObject;
+                if (owner == null) return true;
+                var life = owner.GetComponent<NetworkOxygenState>();
+                var spectator = owner.GetComponent<PlayerDeathSpectator>();
+                return (life != null && life.IsDead.Value) || (spectator != null && spectator.IsSpectating);
+            }
+            var camera = Camera.main;
+            var oxygen = camera != null ? camera.GetComponentInParent<OxygenSystem>() : null;
+            return oxygen != null && oxygen.IsDead();
+        }
+    }
+
     public static Transform HudPlayer
     {
         get
