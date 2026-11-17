@@ -3734,6 +3734,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   bodyAnimator: {fileID: 5087833631333231557}
   animationDampTime: 0.1
+  danceAnimation: {fileID: 7400000, guid: 2145c55d1e1cfd443a6fa43e16e8e99b9, type: 3}
 --- !u!114 &285171308831902980
 MonoBehaviour:
   m_ObjectHideFlags: 0
