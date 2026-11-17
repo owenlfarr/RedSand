@@ -39,6 +39,27 @@ public static class TerrainRockCollisionChecks
         UnityEngine.Object.DestroyImmediate(actor);
     }
 
+    public static void BakeMultiplayerNightOne()
+    {
+        var level = EditorSceneManager.OpenScene("Assets/Scenes/Night1_MultiplayerTest.unity");
+        var generated = TerrainRockCollisions.Install(level);
+        Check(generated.RockCount > 0 && generated.ColliderCount >= generated.RockCount,"baked Night 1 rocks and solid colliders");
+        int rocks = generated.RockCount, colliders = generated.ColliderCount;
+        EditorSceneManager.MarkSceneDirty(level);
+        EditorSceneManager.SaveScene(level);
+        level = EditorSceneManager.OpenScene(level.path);
+        generated = TerrainRockCollisions.Install(level);
+        Check(generated.RockCount == rocks && generated.ColliderCount == colliders,"saved setup survives scene reload without duplication");
+        var mesh = generated.GetComponentInChildren<MeshCollider>();
+        var renderer = mesh.GetComponent<Renderer>();
+        generated.RefreshVisibility(mesh.bounds.center + Vector3.right * 10000);
+        Check(!renderer.enabled && mesh.enabled,"saved distance bindings hide distant visuals and preserve collision");
+        generated.RefreshVisibility(mesh.bounds.center);
+        Check(renderer.enabled && mesh.enabled,"saved distance bindings restore nearby rock");
+        File.WriteAllText("Logs/NightOneBakedRocks.txt", "PASS: " + rocks + " rocks, " + colliders + " solid colliders; serialized distance settings and reload verified.");
+        new NetworkSceneIdentityBuildCheck().OnPreprocessBuild(null);
+    }
+
     public static void Run()
     {
         Directory.CreateDirectory("Logs");

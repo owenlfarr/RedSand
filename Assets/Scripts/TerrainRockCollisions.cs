@@ -10,8 +10,14 @@ public sealed class TerrainRockCollisions : MonoBehaviour
     [field: SerializeField] public int RockCount { get; private set; }
     [field: SerializeField] public int ColliderCount { get; private set; }
     [SerializeField] int geometryVersion;
-    const int CurrentGeometryVersion = 3;
-    readonly List<(Renderer renderer, float distanceSquared)> distanceRenderers = new List<(Renderer, float)>();
+    const int CurrentGeometryVersion = 4;
+    [System.Serializable]
+    sealed class DistanceRenderer
+    {
+        public Renderer renderer;
+        public float distanceSquared;
+    }
+    [SerializeField] List<DistanceRenderer> distanceRenderers = new List<DistanceRenderer>();
     float nextVisibilityUpdate;
 
     void LateUpdate()
@@ -95,7 +101,7 @@ public sealed class TerrainRockCollisions : MonoBehaviour
                 // Only cull visuals: distant rocks must remain solid for AI and players.
                 foreach (var renderer in rock.GetComponentsInChildren<Renderer>())
                     if (renderer.enabled)
-                        result.distanceRenderers.Add((renderer, drawDistance * drawDistance));
+                        result.distanceRenderers.Add(new DistanceRenderer { renderer = renderer, distanceSquared = drawDistance * drawDistance });
                 result.RockCount++;
             }
         }
