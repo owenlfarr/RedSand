@@ -37,6 +37,11 @@ public static class TerrainRockCollisionChecks
             Check(Vector3.Distance(mesh.transform.position,new Vector3(100,0,100))<.001f,"painted position preserved");
             Check(Quaternion.Angle(mesh.transform.rotation,Quaternion.Euler(0,.7f*Mathf.Rad2Deg,0))<.01f,"painted rotation preserved");
             Check(Vector3.Distance(mesh.transform.localScale,new Vector3(.75f,1,.75f))<.001f,"painted width/height include prefab root scale");
+            var visible=collisions.GetComponentInChildren<MeshRenderer>();
+            collisions.RefreshVisibility(mesh.bounds.center + Vector3.right * 400f);
+            Check(!visible.enabled && mesh.enabled,"distant rock hides while collision remains active");
+            collisions.RefreshVisibility(mesh.bounds.center);
+            Check(visible.enabled && mesh.enabled,"nearby rock reappears with collision intact");
             Physics.SyncTransforms();
             foreach(var radius in new[]{.4f,.8f})
             {
@@ -55,7 +60,7 @@ public static class TerrainRockCollisionChecks
             var upgraded=TerrainRockCollisions.Install(scene);
             Check(upgraded!=collisions&&upgraded.RockCount==1,"older live collision setup is rebuilt on script reload");
             Check(meshMatches(upgraded)&&TerrainRockCollisions.Install(scene)==upgraded,"upgraded geometry matches rendering and stays idempotent");
-            foreach(string name in new[]{"Night 1","Night1_MultiplayerTest","Night 2","Night 3"})
+            foreach(string name in new[]{"Night 1","Night1_MultiplayerTest","Night 2","Night 3","Night 4","Night 5"})
             {
                 var level=EditorSceneManager.OpenScene("Assets/Scenes/"+name+".unity",OpenSceneMode.Additive);
                 try {
@@ -64,7 +69,7 @@ public static class TerrainRockCollisionChecks
                     Check(generated.GetComponentsInChildren<MeshCollider>().All(c=>c.sharedMesh!=null&&c.sharedMesh.isReadable&&!c.isTrigger),name+": all collider meshes valid/readable");
                 } finally {EditorSceneManager.CloseScene(level,true);}
             }
-            File.WriteAllText("Logs/TerrainRockCollisionResult.txt","PASS "+checks+" assertions: real player/monster CharacterController sweeps blocked by scaled/rotated painted rock, independent of native tree collision and rendering; all four authored nights have valid explicit rock collision.");
+            File.WriteAllText("Logs/TerrainRockCollisionResult.txt","PASS "+checks+" assertions: real player/monster CharacterController sweeps blocked by scaled/rotated painted rock, independent of native tree collision and rendering; all campaign nights have valid explicit rock collision.");
         }
         catch(Exception error){File.WriteAllText("Logs/TerrainRockCollisionResult.txt","FAIL "+error);throw;}
         finally{EditorSceneManager.CloseScene(scene,true);if(data!=null)UnityEngine.Object.DestroyImmediate(data);}

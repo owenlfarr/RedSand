@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -9,7 +10,25 @@ public sealed class TerrainRockCollisions : MonoBehaviour
     [field: SerializeField] public int RockCount { get; private set; }
     [field: SerializeField] public int ColliderCount { get; private set; }
     [SerializeField] int geometryVersion;
-    const int CurrentGeometryVersion = 2;
+    const int CurrentGeometryVersion = 3;
+    readonly List<(Renderer renderer, float distanceSquared)> distanceRenderers = new List<(Renderer, float)>();
+    float nextVisibilityUpdate;
+
+    void LateUpdate()
+    {
+        if (Time.unscaledTime < nextVisibilityUpdate) return;
+        var camera = Camera.main;
+        if (camera == null) return;
+        nextVisibilityUpdate = Time.unscaledTime + .1f;
+        RefreshVisibility(camera.transform.position);
+    }
+
+    public void RefreshVisibility(Vector3 viewerPosition)
+    {
+        foreach (var entry in distanceRenderers)
+            if (entry.renderer != null)
+                entry.renderer.enabled = entry.renderer.bounds.SqrDistance(viewerPosition) <= entry.distanceSquared;
+    }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Register()
@@ -58,6 +77,8 @@ public sealed class TerrainRockCollisions : MonoBehaviour
             }
             // Keep ordinary trees working on mixed terrains; current planet terrains
             // contain only rocks. Grass/detail rendering remains enabled.
+            // A previous installation may already have disabled native tree rendering.
+            float drawDistance = terrain.treeDistance > 0 ? terrain.treeDistance : 181f;
             if (allRocks && data.treeInstanceCount > 0) terrain.treeDistance = 0;
             foreach (var tree in data.treeInstances)
             {
@@ -71,6 +92,10 @@ public sealed class TerrainRockCollisions : MonoBehaviour
                 rock.transform.rotation = Quaternion.Euler(0, tree.rotation * Mathf.Rad2Deg, 0);
                 rock.transform.localScale = Vector3.Scale(prefab.transform.localScale, new Vector3(tree.widthScale, tree.heightScale, tree.widthScale));
                 result.ColliderCount += CopyMeshes(prefab.transform, rock.transform, rock.layer, allRocks);
+                // Only cull visuals: distant rocks must remain solid for AI and players.
+                foreach (var renderer in rock.GetComponentsInChildren<Renderer>())
+                    if (renderer.enabled)
+                        result.distanceRenderers.Add((renderer, drawDistance * drawDistance));
                 result.RockCount++;
             }
         }

@@ -44,6 +44,7 @@ public class OxygenSystem : NetworkBehaviour
     private bool isInBunker = false;
     private bool isDead = false;
     private AudioSource audioSource;
+    private AudioSource surfaceMusicSource;
     private bool hasPlayedWarning = false;
     private int surfaceEntryCount = 0;
     private bool wasInBunkerLastFrame = false;
@@ -436,6 +437,21 @@ public class OxygenSystem : NetworkBehaviour
         }
     }
 
+    private AudioSource SurfaceMusicSource()
+    {
+        if (surfaceMusicSource != null) return surfaceMusicSource;
+
+        // Keep the entry song separate from oxygen warnings so only music follows the slider.
+        var music = new GameObject("Surface Entry Music");
+        music.transform.SetParent(transform, false);
+        surfaceMusicSource = music.AddComponent<AudioSource>();
+        surfaceMusicSource.playOnAwake = false;
+        surfaceMusicSource.spatialBlend = 0f;
+        surfaceMusicSource.outputAudioMixerGroup = audioSource.outputAudioMixerGroup;
+        music.AddComponent<MusicVolume>().SetBaseVolume(audioSource.volume);
+        return surfaceMusicSource;
+    }
+
     IEnumerator PlaySurfaceSoundTwice()
     {
         if (enterSurfaceSound == null)
@@ -446,11 +462,11 @@ public class OxygenSystem : NetworkBehaviour
 
         Debug.Log("<color=cyan>[Oxygen]</color> Playing surface entry sound (first time - looping twice)");
         
-        audioSource.PlayOneShot(enterSurfaceSound);
+        SurfaceMusicSource().PlayOneShot(enterSurfaceSound);
         
         yield return new WaitForSeconds(enterSurfaceSound.length);
         
-        audioSource.PlayOneShot(enterSurfaceSound);
+        SurfaceMusicSource().PlayOneShot(enterSurfaceSound);
         
         Debug.Log("<color=cyan>[Oxygen]</color> Surface entry sound completed");
     }
