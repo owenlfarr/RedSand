@@ -1,7 +1,5 @@
 using UnityEngine;
 using Unity.Netcode;
-using UnityEngine.Animations;
-using UnityEngine.Playables;
 
 // Each observer evaluates the same atomic snapshot against the synchronized clock.
 [RequireComponent(typeof(PlayerController))]
@@ -10,8 +8,6 @@ public class PlayerBodyAnimator : MonoBehaviour
 {
     public Animator bodyAnimator;
     public float animationDampTime=.1f;
-    [Header("Emote")]
-    [SerializeField] AnimationClip danceAnimation;
     [Tooltip("Visual heading into sideways movement; strafe clips still supply the lateral footwork.")]
     [Range(0,45)] public float strafeTurnAngle=30f;
     public float modelTurnSpeed=240f;
@@ -29,12 +25,12 @@ public class PlayerBodyAnimator : MonoBehaviour
         visualYaw=Mathf.MoveTowardsAngle(visualYaw,target,modelTurnSpeed*Time.deltaTime);
         visualRoot.localRotation=Quaternion.AngleAxis(visualYaw,Vector3.up)*visualRestRotation;
     }
-    void OnDisable(){if(visualRoot!=null)visualRoot.localRotation=visualRestRotation;visualYaw=0;StopDance();}
+    static readonly int Dance=Animator.StringToHash("dance");
+    void OnDisable(){if(visualRoot!=null)visualRoot.localRotation=visualRestRotation;visualYaw=0;}
     static readonly int X=Animator.StringToHash("velocityX"),Z=Animator.StringToHash("velocityZ"),Gait=Animator.StringToHash("gait"),JumpTime=Animator.StringToHash("jumpTime");
-    static readonly int Locomotion=Animator.StringToHash("Base Layer.Locomotion"),Jump=Animator.StringToHash("Base Layer.Jump");
+    static readonly int Locomotion=Animator.StringToHash("Base Layer.Locomotion"),Jump=Animator.StringToHash("Base Layer.Jump"),DanceState=Animator.StringToHash("Base Layer.Dance");
     PlayerController player;NetworkPlayerMovementState movement;
-    float jumpLength=2.3666667f;bool jumping,initialized;RuntimeAnimatorController configured;
-    PlayableGraph danceGraph;float danceElapsed;
+    float jumpLength=2.3666667f;float danceLength,danceElapsed;bool jumping,danceActive,danceEntered,initialized;RuntimeAnimatorController configured;
     public bool IsPlayingJump=>jumping;
     public float JumpPhase {get;private set;}
     void Awake(){player=GetComponent<PlayerController>();movement=GetComponent<NetworkPlayerMovementState>();}
@@ -44,19 +40,7 @@ public class PlayerBodyAnimator : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Alpha4) && IsLocalCharacter())
         {
             if (player != null && player.IsSpawned) player.RequestDanceServerRpc();
-            else PlayDance();
-        }
-        if (danceGraph.IsValid())
-        {
-            danceElapsed += Time.deltaTime;
-            if (danceAnimation == null || danceElapsed >= danceAnimation.length)
-            {
-                StopDance();
-            }
-            else
-            {
-                return;
-            }
+            else PlayDanceFromNetwork();
         }
         if(configured!=bodyAnimator.runtimeAnimatorController){configured=bodyAnimator.runtimeAnimatorController;initialized=false;jumping=false;if(configured!=null)foreach(var clip in configured.animationClips)if(clip.name=="AstronautJump"){jumpLength=clip.length;break;}}
         if(!bodyAnimator.HasState(0,Locomotion)||!bodyAnimator.HasState(0,Jump))return;
@@ -74,25 +58,36 @@ public class PlayerBodyAnimator : MonoBehaviour
         else if(jump!=jumping)bodyAnimator.CrossFadeInFixedTime(jump?Jump:Locomotion,jump?.06f:.1f,0);
         TurnModel(move,state.Suppressed);
         jumping=jump;
+        if (danceActive)
+        {
+            danceElapsed += Time.deltaTime;
+            AnimatorStateInfo danceInfo = bodyAnimator.GetCurrentAnimatorStateInfo(0);
+            if (danceInfo.fullPathHash == DanceState) danceEntered=true;
+            bool returned = danceEntered && danceInfo.fullPathHash != DanceState && !bodyAnimator.IsInTransition(0);
+            if (returned || danceElapsed >= danceLength + 1f)
+            {
+                bodyAnimator.ResetTrigger(Dance);
+                if (!returned) bodyAnimator.Play(jumping ? Jump : Locomotion, 0, jumping ? JumpPhase : 0f);
+                danceActive=false;
+                danceEntered=false;
+                danceElapsed=0f;
+                initialized=true;
+            }
+        }
     }
     bool IsLocalCharacter()=>player==null||!player.IsSpawned||player.IsOwner;
-    public void PlayDanceFromNetwork(){PlayDance();}
-    void PlayDance(){
-        if(danceAnimation==null||danceAnimation.length<=0)return;
-        StopDance();
-        danceGraph=PlayableGraph.Create("PlayerDance");
-        danceGraph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
-        var playable=AnimationClipPlayable.Create(danceGraph,danceAnimation);
-        playable.SetApplyFootIK(true);
-        var output=AnimationPlayableOutput.Create(danceGraph,"Dance",bodyAnimator);
-        output.SetSourcePlayable(playable);
-        danceElapsed=0;
-        initialized=false;
-        danceGraph.Play();
-    }
-    void StopDance(){
-        if(danceGraph.IsValid())danceGraph.Destroy();
-        danceElapsed=0;
-        initialized=false;
+    public void PlayDanceFromNetwork()
+    {
+        if (bodyAnimator == null || !bodyAnimator.HasState(0, Animator.StringToHash("Base Layer.Dance"))) return;
+        // Use the baked clip's actual duration rather than truncating long Mixamo dances.
+        danceLength=0f;
+        foreach (var clip in bodyAnimator.runtimeAnimatorController.animationClips)
+            if (clip.name == "AstronautDance") danceLength=clip.length;
+        if (danceLength <= 0f) return;
+        bodyAnimator.ResetTrigger(Dance);
+        bodyAnimator.SetTrigger(Dance);
+        danceActive=true;
+        danceEntered=false;
+        danceElapsed=0f;
     }
 }
