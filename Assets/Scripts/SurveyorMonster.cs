@@ -80,6 +80,38 @@ public class SurveyorMonster : NetworkBehaviour
     private bool isCurrentlyMoving = false;
     private bool wasPowerOut = false;
     private Transform playerTransform;
+    CharacterController rockMotor;
+    readonly TerrainRockRoute rockRoute = new TerrainRockRoute();
+    float rockGravity;
+
+    CharacterController CollisionMotor()
+    {
+        if (rockMotor == null)
+        {
+            rockMotor = GetComponent<CharacterController>();
+            if (rockMotor == null)
+            {
+                rockMotor = gameObject.AddComponent<CharacterController>();
+                rockMotor.height = 2f;
+                rockMotor.radius = .6f;
+                rockMotor.center = Vector3.up;
+                rockMotor.stepOffset = .25f;
+            }
+            rockMotor.minMoveDistance = 0f;
+        }
+        rockMotor.enabled = true;
+        return rockMotor;
+    }
+
+    void MoveWithRockCollision(Vector3 goal)
+    {
+        var motor = CollisionMotor();
+        Vector3 step = Vector3.ProjectOnPlane(goal - transform.position, Vector3.up);
+        Vector3 direction = rockRoute.Direction(motor, goal, step.normalized);
+        rockGravity = motor.isGrounded ? -2f : Mathf.Max(-40f, rockGravity - 25f * Time.deltaTime);
+        motor.Move(direction * step.magnitude + Vector3.up * rockGravity * Time.deltaTime);
+        currentDistance = Vector3.Distance(transform.position, objectiveTransform.position);
+    }
 
     void Awake()
     {
@@ -141,6 +173,8 @@ public class SurveyorMonster : NetworkBehaviour
 
         if (IsServer)
         {
+            YellerPosition.Value = transform.position;
+            YellerYaw.Value = transform.eulerAngles.y;
             CurrentDistanceNetwork.Value = currentDistance;
             IsRetreatingNetwork.Value = isRetreating;
             TimeSinceLastRadarCheckNetwork.Value = timeSinceLastRadarCheck;
@@ -187,7 +221,7 @@ public class SurveyorMonster : NetworkBehaviour
 
     readonly YellerPursuit yeller=new YellerPursuit();
     bool FollowYeller(){
-        if(yeller.Tick(this,null,aggressiveSpeed,out var called)){playerTransform=called.transform;isCurrentlyMoving=true;currentDistance=Vector3.Distance(transform.position,objectiveTransform.position);UpdateMovementSound();return true;}
+        if(yeller.Tick(this,CollisionMotor(),aggressiveSpeed,out var called)){playerTransform=called.transform;isCurrentlyMoving=true;currentDistance=Vector3.Distance(transform.position,objectiveTransform.position);UpdateMovementSound();return true;}
         if(yeller.Released){currentDistance=Vector3.Distance(transform.position,objectiveTransform.position);isCurrentlyMoving=false;UpdateMovementSound();}
         return false;
     }
@@ -340,7 +374,7 @@ public class SurveyorMonster : NetworkBehaviour
                 directionAway.Normalize();
             }
 
-            transform.position = objectiveTransform.position + directionAway * currentDistance;
+            MoveWithRockCollision(objectiveTransform.position + directionAway * currentDistance);
         }
     }
 
@@ -545,18 +579,9 @@ public class SurveyorMonster : NetworkBehaviour
         isCurrentlyMoving = !isRetreating && timeSinceLastRadarCheck >= activationDelay &&
             !(PowerSystem.Instance != null && PowerSystem.Instance.IsPowerOut);
 
-        if (objectiveTransform != null)
-        {
-            Vector3 directionAway = (transform.position - objectiveTransform.position).normalized;
-            if (directionAway == Vector3.zero)
-            {
-                directionAway = Random.onUnitSphere;
-                directionAway.y = 0;
-                directionAway.Normalize();
-            }
-
-            transform.position = objectiveTransform.position + directionAway * currentDistance;
-        }
+        if (rockMotor != null) rockMotor.enabled = false;
+        transform.position = YellerPosition.Value;
+        transform.rotation = Quaternion.Euler(0, YellerYaw.Value, 0);
     }
 
     public override void OnNetworkDespawn() { if (Instance == this) Instance = null; }

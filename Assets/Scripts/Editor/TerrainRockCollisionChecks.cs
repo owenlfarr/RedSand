@@ -12,6 +12,33 @@ public static class TerrainRockCollisionChecks
     static bool meshMatches(TerrainRockCollisions root) => root.GetComponentsInChildren<MeshCollider>().All(c=>c.GetComponent<MeshFilter>()?.sharedMesh==c.sharedMesh && c.GetComponent<MeshRenderer>()!=null);
     static int checks;
     static void Check(bool okay,string message){if(!okay)throw new Exception(message);checks++;}
+    static void SweepRock(MeshCollider rock, CharacterController template, string context)
+    {
+        var actor = new GameObject("Collision sweep " + context);
+        SceneManager.MoveGameObjectToScene(actor, rock.gameObject.scene);
+        var motor = actor.AddComponent<CharacterController>();
+        motor.enabled = false;
+        motor.radius = template.radius;
+        motor.height = template.height;
+        motor.center = template.center;
+        motor.skinWidth = template.skinWidth;
+        motor.stepOffset = Mathf.Min(template.stepOffset, motor.height);
+        motor.minMoveDistance = 0f;
+        actor.transform.localScale = template.transform.lossyScale;
+        Vector3 centerOffset = Vector3.Scale(motor.center, actor.transform.localScale);
+        float radius = motor.radius * Mathf.Max(actor.transform.localScale.x, actor.transform.localScale.z);
+        actor.transform.position = new Vector3(rock.bounds.min.x - radius - 2f, rock.bounds.center.y, rock.bounds.center.z) - centerOffset;
+        motor.enabled = true;
+        Physics.SyncTransforms();
+        bool hit = false;
+        // Use repeated swept moves, including a lunge-sized step, stopping on contact.
+        for (int step = 0; step < 100 && !hit; step++)
+            hit = (motor.Move(Vector3.right * (step == 0 ? 1.5f : .5f)) & CollisionFlags.Sides) != 0;
+        Check(hit && actor.transform.position.x + centerOffset.x < rock.bounds.center.x,
+            context + ": real controller dimensions blocked by rock");
+        UnityEngine.Object.DestroyImmediate(actor);
+    }
+
     public static void Run()
     {
         Directory.CreateDirectory("Logs");
@@ -67,6 +94,23 @@ public static class TerrainRockCollisionChecks
                     var generated=TerrainRockCollisions.Install(level);
                     Check(generated.RockCount>0&&generated.ColliderCount>=generated.RockCount,name+": every painted rock has explicit collision");
                     Check(generated.GetComponentsInChildren<MeshCollider>().All(c=>c.sharedMesh!=null&&c.sharedMesh.isReadable&&!c.isTrigger),name+": all collider meshes valid/readable");
+                    foreach (var surveyor in level.GetRootGameObjects().SelectMany(g=>g.GetComponentsInChildren<SurveyorMonster>(true)))
+                        typeof(SurveyorMonster).GetMethod("CollisionMotor",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).Invoke(surveyor,null);
+                    var templates = level.GetRootGameObjects().SelectMany(g=>g.GetComponentsInChildren<CharacterController>(true)).ToList();
+                    templates.Add(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/NetworkRealPlayer.prefab").GetComponent<CharacterController>());
+                    // Isolate the real geometry so terrain, neighboring rocks, and actors cannot mask a failure.
+                    foreach (var source in generated.GetComponentsInChildren<MeshCollider>().GroupBy(c=>c.sharedMesh).Select(g=>g.First()))
+                    {
+                        var probe = new GameObject("Isolated " + source.sharedMesh.name);
+                        SceneManager.MoveGameObjectToScene(probe, scene);
+                        probe.transform.position = new Vector3(1000,1000,1000);
+                        probe.transform.rotation = source.transform.rotation;
+                        probe.transform.localScale = source.transform.lossyScale;
+                        var solid = probe.AddComponent<MeshCollider>(); solid.sharedMesh = source.sharedMesh;
+                        foreach (var template in templates)
+                            SweepRock(solid, template, name + "/" + template.name + "/" + source.sharedMesh.name);
+                        UnityEngine.Object.DestroyImmediate(probe);
+                    }
                 } finally {EditorSceneManager.CloseScene(level,true);}
             }
             File.WriteAllText("Logs/TerrainRockCollisionResult.txt","PASS "+checks+" assertions: real player/monster CharacterController sweeps blocked by scaled/rotated painted rock, independent of native tree collision and rendering; all campaign nights have valid explicit rock collision.");

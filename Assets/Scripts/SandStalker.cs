@@ -255,7 +255,7 @@ public sealed class SandStalker : NetworkBehaviour
             step = delta.normalized * Mathf.Min(delta.magnitude, travel);
             if (delta.magnitude <= (burrow ? Mathf.Max(.25f, travel) : 1.1f)) {
                 if (burrow) {
-                    strikePoint = Ground(aim); Snap(strikePoint); motor.enabled = false;
+                    strikePoint = transform.position; motor.enabled = false;
                     strikePending = true; dodged = JumpSafe(target);
                     // Brief host-side grace allows an owning client's jump update to arrive.
                     strikeAt = Time.time + .18f; return;
@@ -271,8 +271,8 @@ public sealed class SandStalker : NetworkBehaviour
             }
             step = Vector3.ProjectOnPlane(destination - transform.position, Vector3.up).normalized * 2 * Time.deltaTime;
         }
-        if (burrow && phase == Phase.Chasing) { motor.enabled = false; Snap(Ground(transform.position + step)); }
-        else {
+        {
+            if (!motor.enabled) motor.enabled = true;
             var surface = TerrainRockNavigation.ForScene(gameObject.scene);
             if (surface != null && surface.Ready && step.sqrMagnitude > 0) {
                 Vector3 goal = phase == Phase.Chasing ? target.transform.position : destination;
