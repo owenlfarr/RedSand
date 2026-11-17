@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using Unity.Netcode;
+using UnityEngine.SceneManagement;
 using TMPro;
 
 public class BunkerTablet : MonoBehaviour
@@ -45,30 +46,60 @@ public class BunkerTablet : MonoBehaviour
         bool input = Cursor.lockState == CursorLockMode.Locked && Time.timeScale > 0f;
         if (input && Input.GetKeyDown(KeyCode.Alpha1)) Equip(!held);
         slide = Mathf.MoveTowards(slide, held ? 1f : 0f, Time.unscaledDeltaTime / Mathf.Max(0.01f, slideDuration));
-        float eased = Mathf.SmoothStep(0f, 1f, slide);
-        tablet.localPosition = Vector3.Lerp(new Vector3(0.22f, -0.52f, 0.5f), new Vector3(0.22f, -0.115f, 0.5f), eased);
-        tablet.localRotation = Quaternion.Slerp(Quaternion.Euler(28f, 24f, 0f), Quaternion.LookRotation(new Vector3(0.22f, -0.115f, 0.5f), Vector3.up), eased);
+        UpdateViewPose();
         view.SetActive(slide > 0f);
-        if (bunkerArrowWaypoint == null && Time.unscaledTime >= nextSearch)
+        if ((bunkerArrowWaypoint == null || bunkerArrowWaypoint.gameObject.scene != SceneManager.GetActiveScene()) && Time.unscaledTime >= nextSearch)
         {
             nextSearch = Time.unscaledTime + 1f;
-            foreach (Transform candidate in FindObjectsByType<Transform>(FindObjectsSortMode.None))
-            {
-                if (candidate.gameObject.scene != gameObject.scene) continue;
-                string name = candidate.name.Replace(" ", "").Replace("_", "").ToLowerInvariant();
-                if (name == "bunkerarrowwaypoint") { bunkerArrowWaypoint = candidate; break; }
-            }
-            if (bunkerArrowWaypoint == null)
-            {
-                GameObject fallback = GameObject.Find("BunkerZone");
-                if (fallback != null) bunkerArrowWaypoint = fallback.transform;
-            }
+            ResolveWaypoint();
         }
-        if (input && held && slide >= 0.99f && Input.GetMouseButtonDown(0) && Time.time >= readyAt && bunkerArrowWaypoint != null)
+        if (input && held && slide >= 0.99f && Input.GetMouseButtonDown(0)) TryScan();
+        UpdateSignal();
+    }
+
+    void LateUpdate()
+    {
+        // Follow the final camera pose without inheriting the body's nonuniform scale.
+        if (view != null && view.activeSelf) UpdateViewPose();
+    }
+
+    void UpdateViewPose()
+    {
+        Transform camera = player.playerCamera != null ? player.playerCamera : transform;
+        float eased = Mathf.SmoothStep(0f, 1f, slide);
+        Vector3 position = Vector3.Lerp(new Vector3(0.20f, -0.60f, 0.60f), new Vector3(0.20f, -0.08f, 0.60f), eased);
+        Quaternion rotation = Quaternion.Slerp(Quaternion.Euler(28f, 24f, 0f), Quaternion.LookRotation(new Vector3(0.20f, -0.08f, 0.60f), Vector3.up), eased);
+        tablet.SetPositionAndRotation(camera.position + camera.rotation * position, camera.rotation * rotation);
+        tablet.localScale = Vector3.one;
+    }
+
+    void ResolveWaypoint()
+    {
+        bunkerArrowWaypoint = null;
+        Transform fallback = null;
+        var level = SceneManager.GetActiveScene();
+        foreach (var root in level.GetRootGameObjects())
+        foreach (var candidate in root.GetComponentsInChildren<Transform>(true))
         {
-            scanEnds = Time.time + scanDuration;
-            readyAt = scanEnds + cooldownDuration;
+            string name = candidate.name.Replace(" ", "").Replace("_", "").ToLowerInvariant();
+            if (name == "bunkerarrowwaypoint") { bunkerArrowWaypoint = candidate; return; }
+            if (name == "bunkerzone" || candidate.CompareTag("Bunker")) fallback = candidate;
         }
+        bunkerArrowWaypoint = fallback;
+    }
+
+    bool TryScan()
+    {
+        if (Time.time < readyAt) return false;
+        if (bunkerArrowWaypoint == null) ResolveWaypoint();
+        if (bunkerArrowWaypoint == null) return false;
+        scanEnds = Time.time + scanDuration;
+        readyAt = scanEnds + cooldownDuration;
+        return true;
+    }
+
+    void UpdateSignal()
+    {
         bool scanning = Time.time < scanEnds && bunkerArrowWaypoint != null;
         arrow.gameObject.SetActive(scanning);
         if (scanning)
@@ -93,7 +124,7 @@ public class BunkerTablet : MonoBehaviour
     {
         view = new GameObject("Physical Bunker Tablet");
         Transform camera = player.playerCamera != null ? player.playerCamera : transform;
-        view.transform.SetParent(camera, false);
+        SceneManager.MoveGameObjectToScene(view, gameObject.scene);
         tablet = view.transform;
         casingMaterial = Surface("Tablet graphite casing", new Color(0.055f, 0.065f, 0.075f), 0.25f);
         trimMaterial = Surface("Tablet metal rim", new Color(0.23f, 0.27f, 0.29f), 0.6f);
@@ -113,6 +144,7 @@ public class BunkerTablet : MonoBehaviour
         canvas.renderMode = RenderMode.WorldSpace;
         canvas.worldCamera = camera.GetComponent<Camera>();
         RectTransform screen = display.GetComponent<RectTransform>();
+        screen.anchorMin = screen.anchorMax = screen.pivot = new Vector2(.5f, .5f);
         screen.sizeDelta = new Vector2(308f, 292f);
         screen.localScale = Vector3.one * 0.0008f;
         screen.localPosition = new Vector3(0f, 0.005f, -0.024f);
@@ -121,6 +153,8 @@ public class BunkerTablet : MonoBehaviour
         Label(screen, "1  /  STOW", new Vector2(0f, -137f), 12f);
         arrow = new GameObject("Waypoint arrow", typeof(RectTransform)).GetComponent<RectTransform>();
         arrow.SetParent(screen, false);
+        arrow.anchorMin = arrow.anchorMax = arrow.pivot = new Vector2(.5f, .5f);
+        arrow.anchoredPosition = Vector2.zero;
         arrow.sizeDelta = new Vector2(120f, 120f);
         RectTransform shaft = Panel("Shaft", arrow, new Vector2(12f, 74f), new Color(0.45f, 1f, 0.72f));
         shaft.anchoredPosition = new Vector2(0f, -8f);
@@ -152,7 +186,7 @@ public class BunkerTablet : MonoBehaviour
         part.transform.localScale = size;
         Collider collider = part.GetComponent<Collider>();
         collider.enabled = false;
-        Destroy(collider);
+        if (Application.isPlaying) Destroy(collider); else DestroyImmediate(collider);
         MeshRenderer renderer = part.GetComponent<MeshRenderer>();
         renderer.sharedMaterial = material;
         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -164,6 +198,7 @@ public class BunkerTablet : MonoBehaviour
         GameObject obj = new GameObject(name, typeof(RectTransform), typeof(Image));
         obj.transform.SetParent(parent, false);
         RectTransform rect = obj.GetComponent<RectTransform>();
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, .5f);
         rect.sizeDelta = size;
         obj.GetComponent<Image>().color = color;
         obj.GetComponent<Image>().raycastTarget = false;
@@ -175,6 +210,7 @@ public class BunkerTablet : MonoBehaviour
         GameObject obj = new GameObject(text, typeof(RectTransform), typeof(TextMeshProUGUI));
         obj.transform.SetParent(parent, false);
         TextMeshProUGUI label = obj.GetComponent<TextMeshProUGUI>();
+        label.rectTransform.anchorMin = label.rectTransform.anchorMax = label.rectTransform.pivot = new Vector2(.5f, .5f);
         label.rectTransform.sizeDelta = new Vector2(300f, 36f);
         label.rectTransform.anchoredPosition = position;
         label.text = text;
