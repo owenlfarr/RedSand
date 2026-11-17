@@ -24,6 +24,7 @@ namespace Networking
             if (networkManager != null)
             {
                 networkManager.NetworkConfig.EnableSceneManagement = true;
+                NetworkLoadingSettings.Apply(networkManager);
             }
         }
 
@@ -77,7 +78,7 @@ namespace Networking
                 var party = GetComponent<RelayPartyManager>();
                 if (party != null)
                 {
-                    if (SceneManager.GetActiveScene().name != "MainMenu") party.ReturnToMainMenuAfterMatch();
+                    if (SceneManager.GetActiveScene().name != "MainMenu") party.HandleConnectionLoss(clientId);
                     return;
                 }
                 networkManager.Shutdown();

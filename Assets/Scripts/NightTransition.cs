@@ -139,8 +139,8 @@ public sealed class NightTransition : MonoBehaviour
                 bool all=localCovered;
                 foreach(var id in manager.ConnectedClientsIds)if(!covered.Contains(id))all=false;
                 if(all){AllPeersCovered=true;break;}
-                if(Time.realtimeSinceStartup-coverStarted>18){
-                    foreach(var id in new List<ulong>(manager.ConnectedClientsIds))if(id!=manager.LocalClientId&&!covered.Contains(id))manager.DisconnectClient(id,"Transition acknowledgement timed out.");
+                if(Time.realtimeSinceStartup-coverStarted>Networking.NetworkLoadingSettings.TransitionTimeoutSeconds){
+                    foreach(var id in new List<ulong>(manager.ConnectedClientsIds))if(id!=manager.LocalClientId&&!covered.Contains(id)){Debug.LogWarning($"[NightTransition] Client {id} did not acknowledge transition to {expected} within {Networking.NetworkLoadingSettings.TransitionTimeoutSeconds}s.");manager.DisconnectClient(id,"Transition acknowledgement timed out.");}
                     if(localCovered){AllPeersCovered=true;break;}
                 }
                 yield return null;

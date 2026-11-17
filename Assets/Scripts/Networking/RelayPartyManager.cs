@@ -529,6 +529,19 @@ namespace Networking
         }
 
         private bool returningToMainMenu;
+        private string pendingDisconnectNotice;
+
+        public void HandleConnectionLoss(ulong clientId)
+        {
+            if (returningToMainMenu) return;
+            var manager = NetworkManager.Singleton;
+            string reason = manager != null ? manager.DisconnectReason : string.Empty;
+            pendingDisconnectNotice = string.IsNullOrWhiteSpace(reason)
+                ? "Connection to the host was lost while loading or playing. Please rejoin a lobby."
+                : reason;
+            Debug.LogWarning($"[RelayPartyManager] Local disconnect: client={clientId}, scene={SceneManager.GetActiveScene().name}, reason={pendingDisconnectNotice}");
+            ReturnToMainMenuAfterMatch();
+        }
 
         public async void ReturnToMainMenuAfterMatch()
         {
@@ -622,10 +635,11 @@ namespace Networking
 
             if ((localClientWasDisconnected || hostDisconnectedClient) && matchStarted)
             {
-                ReturnToMainMenuAfterMatch();
+                HandleConnectionLoss(clientId);
                 return;
             }
 
+            Debug.LogWarning($"[RelayPartyManager] Client disconnected: client={clientId}, scene={SceneManager.GetActiveScene().name}, host={nm != null && nm.IsServer}, reason={nm?.DisconnectReason}");
             lobbyPlayerNames.Remove(clientId);
 
             if (nm != null && nm.IsServer)
@@ -732,6 +746,8 @@ namespace Networking
                 return false;
             }
 
+            NetworkLoadingSettings.Apply(nm);
+
             // Note: PlayerPrefab may be intentionally null during the lobby phase
             // (we null it to prevent spawning in the MainMenu). Do not validate it here.
 
@@ -826,9 +842,13 @@ namespace Networking
                 return;
             }
 
+            Debug.Log($"[RelayPartyManager] Scene {sceneName} complete: {clientsCompleted.Count} ready, {clientsTimedOut.Count} timed out, {nm.ConnectedClientsIds.Count} connected.");
             foreach (ulong clientId in clientsTimedOut)
                 if (clientId != nm.LocalClientId && nm.ConnectedClients.ContainsKey(clientId))
+                {
+                    Debug.LogWarning($"[RelayPartyManager] Client {clientId} exceeded scene loading timeout ({nm.NetworkConfig.LoadSceneTimeOut}s) for {sceneName}.");
                     nm.DisconnectClient(clientId, "Loading the level timed out. Please rejoin a new lobby.");
+                }
 
             if (spawnPlayersAfterLoadCoroutine != null)
             {
@@ -904,6 +924,11 @@ namespace Networking
             if (string.Equals(scene.name, menuSceneName, StringComparison.Ordinal))
             {
                 matchStarted = false;
+                if (!string.IsNullOrEmpty(pendingDisconnectNotice))
+                {
+                    statusText = pendingDisconnectNotice;
+                    pendingDisconnectNotice = null;
+                }
                 UnlockCursorForMenu();
                 // The persistent manager's Start does not run again after a return
                 // to the menu; its old UI references belonged to the unloaded scene.
@@ -1016,6 +1041,7 @@ namespace Networking
                 return;
             }
 
+            NetworkLoadingSettings.Apply(nm);
             nm.NetworkConfig.ConnectionApproval = true;
             nm.ConnectionApprovalCallback -= OnLobbyConnectionApproval;
             nm.ConnectionApprovalCallback += OnLobbyConnectionApproval;
