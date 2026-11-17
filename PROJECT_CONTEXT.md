@@ -281,3 +281,7 @@ No new compile, build, visual inspection, or live multi-client verification was 
 
 ## PA correction (2026-11-02)
 - User clarified that the PA speak-to-everyone system must remain. Restored the exact RadioBroadcastStation script/meta from Logs/ReviveBackup, plus original VoiceChatManager radio group channel, begin/end transmission and automatic PA attachment. Preserved all revive mute handling, revive stations, shared plasma, countdown and respawn code. Existing wall PA object named Radio remains the activation point in both nights. C# compilation and source restoration checks passed; no scene geometry changed during this correction.
+
+## Sequential playtesting (2026-11-16)
+- MainMenu now enables sequentialPlaytest: every new lobby starts at Night1_MultiplayerTest regardless of saved Night 2 preference, and the lobby displays Starting night: 1 with selection disabled. The previous forced Night 3 override is removed. Saved unlocks remain available when sequentialPlaytest is disabled.
+- Verified all campaign clocks (including legacy Night 1): 22:00 to 08:00 at 90 real seconds per game hour = 900 seconds / 15 minutes, custom endings disabled. Destinations are Night 2, Night 3, Night 4, Night 5, then campaign completion / MainMenu.
