@@ -575,6 +575,19 @@ public class PlayerController : NetworkBehaviour
 
         return Input.GetKey(KeyCode.LeftShift) && canSprint && sprintEnergy > 0;
     }
+
+    [ServerRpc]
+    public void RequestDanceServerRpc(ServerRpcParams rpcParams = default)
+    {
+        if (!IsSpawned || rpcParams.Receive.SenderClientId != OwnerClientId) return;
+        PlayDanceClientRpc();
+    }
+
+    [ClientRpc]
+    private void PlayDanceClientRpc()
+    {
+        GetComponent<PlayerBodyAnimator>()?.PlayDanceFromNetwork();
+    }
 }
 
 
