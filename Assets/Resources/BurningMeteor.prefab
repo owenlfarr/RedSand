@@ -122,3 +122,4 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier:
   surfaceMaterial: {fileID: 2100000, guid: 4e0ec1bd8c8e82846b2a69797a4f4e4c, type: 2}
+  flybyClip: {fileID: 8300000, guid: b7e0f99509315734b9f362677a09df1d, type: 3}
