@@ -226,7 +226,7 @@ public class RadarSystem : NetworkBehaviour
         {
             if (!IsOnCooldown() && !IsRadarLockedOut())
             {
-                interactionPromptText.text = $"Press {INTERACTION_KEY} to scan radar";
+                interactionPromptText.text = $"Press {INTERACTION_KEY} to use locator";
                 interactionPromptText.gameObject.SetActive(true);
             }
             else
@@ -241,7 +241,7 @@ public class RadarSystem : NetworkBehaviour
         if (interactionPromptText != null && IsOnCooldown())
         {
             float remainingTime = GetRemainingCooldown();
-            interactionPromptText.text = $"Radar on cooldown: {remainingTime:F1}s";
+            interactionPromptText.text = $"Locator on cooldown: {remainingTime:F1}s";
             interactionPromptText.gameObject.SetActive(true);
         }
     }
@@ -290,13 +290,13 @@ public class RadarSystem : NetworkBehaviour
         if (IsRadarLockedOut() || objectiveTransform==null) return;
         if (!CanClientScan(clientId))
         {
-            RadarResultsClientRpc("Radar scan failed.");
+            RadarResultsClientRpc("Locator scan failed.");
             return;
         }
 
         if (IsOnCooldown())
         {
-            RadarResultsClientRpc($"Radar on cooldown: {GetRemainingCooldown():F1}s");
+            RadarResultsClientRpc($"Locator on cooldown: {GetRemainingCooldown():F1}s");
             if (audioSource != null && cooldownSound != null)
             {
                 audioSource.PlayOneShot(cooldownSound);
@@ -353,7 +353,7 @@ public class RadarSystem : NetworkBehaviour
         if (objectiveTransform == null)
         {
             Debug.LogWarning("<color=yellow>[Radar]</color> Cannot scan - objective not set!");
-            lastRadarResult = "Radar unavailable.";
+            lastRadarResult = "Locator unavailable.";
             DisplayRadarResults(lastRadarResult);
             return;
         }
@@ -416,7 +416,7 @@ public class RadarSystem : NetworkBehaviour
 
         monsterDistances = monsterDistances.OrderBy(m => m.isNeutralized ? float.MaxValue : m.distance).ToList();
 
-        string resultsText = $"<b>RADAR SCAN COMPLETE</b>\n\n";
+        string resultsText = $"<b>LOCATOR SCAN COMPLETE</b>\n\n";
         resultsText += $"Threats detected: {monsterDistances.Count}\n";
         resultsText += $"Distance to objective:\n\n";
 
@@ -556,7 +556,7 @@ public class RadarSystem : NetworkBehaviour
         if (IsOnCooldown())
         {
             float remaining = GetRemainingCooldown();
-            cooldownText.text = $"Radar: {remaining:F1}s";
+            cooldownText.text = $"Locator: {remaining:F1}s";
             cooldownText.color = new Color(0f, 0.8f, 1f);
             cooldownText.fontSize = 18;
             cooldownText.fontStyle = TMPro.FontStyles.Bold;

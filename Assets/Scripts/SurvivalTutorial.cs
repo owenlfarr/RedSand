@@ -83,8 +83,9 @@ public sealed class SurvivalTutorial : MonoBehaviour
             if(drill==null)detail.text="No drill is available here. Press ENTER to continue.";
         }
         if(Steps[step].action==Action.Recharge&&tablet!=null)target=tablet.bunkerArrowWaypoint;
-        if(Steps[step].action==Action.Radar){radar=Nearest<RadarSystem>();if(radar!=null)target=radar.objectiveTransform!=null?radar.objectiveTransform:radar.transform;}
-        if(Steps[step].action==Action.Defense){defense=Nearest<DefenseSystem>();if(defense!=null)target=defense.objectiveTransform!=null?defense.objectiveTransform:defense.transform;}
+        // objectiveTransform is the protected bunker, not the interactable pad.
+        if(Steps[step].action==Action.Radar){radar=Nearest<RadarSystem>();if(radar!=null)target=radar.transform;}
+        if(Steps[step].action==Action.Defense){defense=Nearest<DefenseSystem>();if(defense!=null)target=defense.transform;}
         if(defense!=null&&Steps[step].action==Action.Defense)
             detail.text="Check locator distances first. Only press E for a threat within "+defense.threatRadius.ToString("0")+" m of the objective. Too early wastes the cooldown.";
         if(Steps[step].action==Action.Broadcast){radio=Nearest<RadioBroadcastStation>();if(radio!=null)target=radio.transform;}
@@ -177,6 +178,7 @@ public sealed class SurvivalTutorial : MonoBehaviour
         var camera=player.playerCamera.GetComponent<Camera>();if(camera==null){marker.gameObject.SetActive(false);return;}
         Vector3 targetPoint=target.position;
         var targetCollider=target.GetComponent<Collider>();if(targetCollider!=null)targetPoint=targetCollider.bounds.center;
+        else {var targetRenderer=target.GetComponent<Renderer>();if(targetRenderer!=null)targetPoint=targetRenderer.bounds.center;}
         Vector3 screen=camera.WorldToScreenPoint(targetPoint);
         bool offscreen=screen.z<=0||screen.x<80||screen.x>Screen.width-80||screen.y<70||screen.y>Screen.height-220;
         Vector2 direction=(Vector2)screen-new Vector2(Screen.width*.5f,Screen.height*.5f);
