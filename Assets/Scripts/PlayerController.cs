@@ -98,6 +98,7 @@ public class PlayerController : NetworkBehaviour
 
     private void Start()
     {
+        if (GetComponent<SurvivalTutorial>() == null) gameObject.AddComponent<SurvivalTutorial>();
         if (GetComponent<RockThrower>() == null) gameObject.AddComponent<RockThrower>();
         if (GetComponent<BunkerTablet>() == null) gameObject.AddComponent<BunkerTablet>();
         if (GetComponent<FirstPersonHeadVisibility>() == null) gameObject.AddComponent<FirstPersonHeadVisibility>();

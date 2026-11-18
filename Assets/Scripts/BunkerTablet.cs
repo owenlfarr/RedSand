@@ -18,6 +18,7 @@ public class BunkerTablet : MonoBehaviour
     TextMeshProUGUI status;
     GameObject view;
     bool held;
+    public bool IsEquipped => held;
     float slide, scanEnds, readyAt, nextSearch;
 
     void Awake()

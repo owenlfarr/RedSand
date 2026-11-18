@@ -168,6 +168,7 @@ public sealed class DrillSystem : NetworkBehaviour
 
     public void RequestEnabled(bool enabled)
     {
+        if (localPlayer != null) localPlayer.GetComponent<SurvivalTutorial>()?.DrillRequested(this, enabled);
         if (Online)
         {
             if (IsSpawned) SetEnabledServerRpc(enabled);
