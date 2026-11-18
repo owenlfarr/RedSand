@@ -29,7 +29,9 @@ public sealed class NightTransition : MonoBehaviour
     bool awaitingArrival,arrivalSent;string arrivalScene="";float nextPrepare;
     double revealAt;
     const double MinimumNightLoadingSeconds=10;
-    const double NightCardSeconds=3.2;
+    const double NightCardSeconds=6.3; // 1.2s entrance, 4.5s hold, .6s exit.
+    CanvasGroup chapterGroup;RectTransform chapterRect;TMP_Text chapterSubtitle;
+    Texture2D sandTexture;
     double loadingStarted=-1;
     RectTransform loadingSymbol;
     int preparedScene=-1;
@@ -77,7 +79,45 @@ public sealed class NightTransition : MonoBehaviour
         var text=new GameObject("Centered night card",typeof(RectTransform),typeof(TextMeshProUGUI));text.transform.SetParent(panel.transform,false);var tr=text.GetComponent<RectTransform>();tr.anchorMin=new Vector2(.04f,.18f);tr.anchorMax=new Vector2(.96f,.82f);tr.offsetMin=tr.offsetMax=Vector2.zero;
         title=text.GetComponent<TextMeshProUGUI>();title.font=TMP_Settings.defaultFontAsset;title.fontSize=78;title.fontStyle=FontStyles.Bold;title.characterSpacing=5;title.alignment=TextAlignmentOptions.Center;title.color=Color.clear;title.raycastTarget=false;
         cardRule=CreateCardRule(panel.transform,new Vector2(.16f,.015f),new Vector2(.84f,.025f));
+        BuildChapterDesign(panel.transform);
         BuildLoadingSymbol(root.transform);
+    }
+    void BuildChapterDesign(Transform panel){
+        chapterRect=(RectTransform)panel;chapterRect.anchorMin=new Vector2(.18f,.29f);chapterRect.anchorMax=new Vector2(.82f,.71f);
+        chapterGroup=panel.gameObject.AddComponent<CanvasGroup>();chapterGroup.alpha=0;chapterGroup.blocksRaycasts=false;chapterGroup.interactable=false;
+        Destroy(panel.GetComponent<Outline>());
+        cardPanel.color=Color.clear;
+        var grain=new GameObject("Faint Martian sand",typeof(RectTransform),typeof(RawImage));grain.transform.SetParent(panel,false);
+        var gr=grain.GetComponent<RectTransform>();gr.anchorMin=Vector2.zero;gr.anchorMax=Vector2.one;gr.offsetMin=gr.offsetMax=Vector2.zero;
+        sandTexture=new Texture2D(256,128,TextureFormat.RGBA32,false);sandTexture.name="Chapter sand grain";sandTexture.wrapMode=TextureWrapMode.Clamp;
+        var pixels=new Color[256*128];
+        for(int y=0;y<128;y++)for(int x=0;x<256;x++){
+            float edge=Mathf.Sin(x/255f*Mathf.PI)*Mathf.Sin(y/127f*Mathf.PI);
+            float dune=Mathf.PerlinNoise(x*.025f,y*.045f);float speck=((x*73856093u ^ y*19349663u)%1000)/1000f;
+            pixels[y*256+x]=new Color(.6f,.16f,.065f,edge*(.035f+dune*.10f+speck*.035f));
+        }
+        sandTexture.SetPixels(pixels);sandTexture.Apply(false,true);var raw=grain.GetComponent<RawImage>();raw.texture=sandTexture;raw.raycastTarget=false;
+        grain.transform.SetAsFirstSibling();
+        var font=Resources.Load<TMP_FontAsset>("Fonts & Materials/Anton SDF");if(font!=null)title.font=font;
+        title.fontSize=116;title.fontStyle=FontStyles.Normal;title.characterSpacing=7;
+        var titleRect=title.rectTransform;titleRect.anchorMin=new Vector2(.08f,.32f);titleRect.anchorMax=new Vector2(.92f,.75f);
+        chapterSubtitle=ChapterLabel(panel,"SURFACE OPERATIONS // DUST BASIN",new Vector2(.1f,.22f),new Vector2(.9f,.30f),18,new Color(.65f,.64f,.59f));
+        ChapterLabel(panel,"R E D  S A N D   /   S U R F A C E  W A T C H",new Vector2(.06f,.87f),new Vector2(.94f,.94f),13,new Color(.47f,.51f,.51f));
+        ChapterLabel(panel,"N E X O R A",new Vector2(.06f,.05f),new Vector2(.94f,.12f),12,new Color(.47f,.51f,.51f));
+        SetRule(cardAccent,new Vector2(.06f,.82f),new Vector2(.94f,.824f),new Color(.34f,.36f,.35f));
+        SetRule(cardRule,new Vector2(.06f,.17f),new Vector2(.94f,.174f),new Color(.34f,.36f,.35f));
+        for(int x=0;x<2;x++)for(int y=0;y<2;y++){
+            float left=x==0?0:.96f,bottom=y==0?0:.995f;
+            SetRule(CreateCardRule(panel,Vector2.zero,Vector2.one),new Vector2(left,bottom),new Vector2(left+.04f,bottom+.005f),new Color(.8f,.22f,.10f));
+            left=x==0?0:.998f;bottom=y==0?0:.90f;
+            SetRule(CreateCardRule(panel,Vector2.zero,Vector2.one),new Vector2(left,bottom),new Vector2(left+.002f,bottom+.10f),new Color(.8f,.22f,.10f));
+        }
+    }
+    static void SetRule(Image image,Vector2 min,Vector2 max,Color color){image.rectTransform.anchorMin=min;image.rectTransform.anchorMax=max;image.color=color;image.raycastTarget=false;}
+    TMP_Text ChapterLabel(Transform parent,string value,Vector2 min,Vector2 max,float size,Color color){
+        var go=new GameObject("Chapter label",typeof(RectTransform),typeof(TextMeshProUGUI));go.transform.SetParent(parent,false);
+        var text=go.GetComponent<TextMeshProUGUI>();text.rectTransform.anchorMin=min;text.rectTransform.anchorMax=max;text.rectTransform.offsetMin=text.rectTransform.offsetMax=Vector2.zero;
+        text.font=TMP_Settings.defaultFontAsset;text.text=value;text.fontSize=size;text.characterSpacing=2;text.alignment=TextAlignmentOptions.Center;text.color=color;text.raycastTarget=false;return text;
     }
     Image CreateCardRule(Transform parent,Vector2 min,Vector2 max){var go=new GameObject("Briefing divider",typeof(RectTransform),typeof(Image));go.transform.SetParent(parent,false);var rect=go.GetComponent<RectTransform>();rect.anchorMin=min;rect.anchorMax=max;rect.offsetMin=rect.offsetMax=Vector2.zero;var image=go.GetComponent<Image>();image.color=Color.clear;image.raycastTarget=false;return image;}
     void BuildLoadingSymbol(Transform parent){
@@ -124,9 +164,13 @@ public sealed class NightTransition : MonoBehaviour
     void SetTitle(string value,float alpha){
         title.text=value;title.color=new Color(.95f,.92f,.84f,alpha);
         bool night=alpha>.01f&&value.StartsWith("NIGHT ",StringComparison.OrdinalIgnoreCase);
-        cardPanel.color=new Color(.02f,.008f,.006f,night ? .9f : 0f);
-        cardAccent.color=new Color(.65f,.1f,.08f,night ? 1f : 0f);cardRule.color=new Color(.65f,.1f,.08f,night ? .5f : 0f);
-        var outline=cardPanel.GetComponent<Outline>();if(outline!=null)outline.effectColor=new Color(.65f,.1f,.08f,night ? .95f : 0f);
+        chapterGroup.alpha=night?alpha:0;
+        // The dawn title uses the same text object without the chapter decoration.
+        title.canvasRenderer.SetAlpha(1);
+        if(!night&&alpha>0)chapterGroup.alpha=alpha;
+        chapterSubtitle.gameObject.SetActive(night);
+        for(int i=0;i<chapterRect.childCount;i++)if(chapterRect.GetChild(i)!=title.transform)chapterRect.GetChild(i).gameObject.SetActive(night);
+        title.color=new Color(.95f,.92f,.84f,alpha>0?1:0);
     }
     IEnumerator Fade(float from,float to,float seconds){float elapsed=0;while(elapsed<seconds){elapsed+=Time.unscaledDeltaTime;SetBlack(Mathf.Lerp(from,to,Mathf.Clamp01(elapsed/seconds)));yield return null;}SetBlack(to);}
     void StartCover(int id,string scene,bool eight){
@@ -267,9 +311,17 @@ public sealed class NightTransition : MonoBehaviour
             bool scheduled=revealAt>0&&NetworkManager.Singleton!=null&&NetworkManager.Singleton.IsListening;
             if(scheduled)while(NetworkManager.Singleton.ServerTime.Time<revealAt)yield return null;
             while(!LoadingDelayComplete)yield return null;
-            HideLoading();SetTitle(NightTitle(scene),1);NightCards++;
-            if(scheduled)while(NetworkManager.Singleton.ServerTime.Time<revealAt+NightCardSeconds)yield return null;
-            else yield return new WaitForSecondsRealtime((float)NightCardSeconds);
+            HideLoading();NightCards++;
+            double localStart=Time.realtimeSinceStartupAsDouble;
+            while(true){
+                double elapsed=scheduled?NetworkManager.Singleton.ServerTime.Time-revealAt:Time.realtimeSinceStartupAsDouble-localStart;
+                if(elapsed>=NightCardSeconds)break;
+                float entrance=Mathf.SmoothStep(0,1,Mathf.Clamp01((float)elapsed/1.2f));
+                float exit=1-Mathf.SmoothStep(0,1,Mathf.Clamp01(((float)elapsed-5.7f)/.6f));
+                SetTitle(NightTitle(scene),entrance*exit);chapterRect.anchoredPosition=new Vector2(0,Mathf.Lerp(-18,0,entrance));
+                chapterRect.localScale=Vector3.one*Mathf.Lerp(.975f,1,entrance);yield return null;
+            }
+            chapterRect.anchoredPosition=Vector2.zero;chapterRect.localScale=Vector3.one;
             SetTitle("",0);
         }else yield return new WaitForSecondsRealtime(.2f);
         if(revealAt>0&&NetworkManager.Singleton!=null&&NetworkManager.Singleton.IsListening){
@@ -287,5 +339,5 @@ public sealed class NightTransition : MonoBehaviour
     void OnMenu(ulong sender,FastBufferReader reader){if(sender!=NetworkManager.ServerClientId)return;reader.ReadValueSafe(out int id);if(id==token)StartCoroutine(ReturnLocal());}
     IEnumerator ReturnLocal(){expected="MainMenu";SetBlack(1);SetTitle("",0);yield return new WaitForSecondsRealtime(.2f);var relay=FindFirstObjectByType<Networking.RelayPartyManager>();if(relay!=null){relay.ReturnToMainMenuAfterMatch();yield break;}var nm=NetworkManager.Singleton;if(nm!=null&&nm.IsListening)nm.Shutdown();while(nm!=null&&nm.ShutdownInProgress)yield return null;SceneManager.LoadScene("MainMenu");}
     public IEnumerator CompleteOffline(string scene,bool eight){yield return CoverForLoad(scene,eight);SceneManager.LoadScene(scene);BeginReveal(scene);}
-    void OnDestroy(){SceneManager.sceneLoaded-=SceneLoaded;Unbind();if(instance==this)instance=null;}
+    void OnDestroy(){SceneManager.sceneLoaded-=SceneLoaded;Unbind();if(sandTexture!=null)Destroy(sandTexture);if(instance==this)instance=null;}
 }
