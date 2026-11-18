@@ -12,10 +12,12 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
     private Shader meteorMaskShader;
     private Camera maskCamera;
     private Camera view;
+    private float authoredFarClip;
 
     private void OnEnable()
     {
         view = GetComponent<Camera>();
+        authoredFarClip=view.farClipPlane;
         view.depthTextureMode |= DepthTextureMode.Depth;
         Shader shader = Resources.Load<Shader>("OpaqueDistanceFog");
         if (shader != null && shader.isSupported)
@@ -23,6 +25,13 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
         else
             Debug.LogError("Opaque distance fog shader is missing or unsupported.", this);
         meteorMaskShader=Resources.Load<Shader>("MeteorFogMask");
+    }
+
+    private void OnPreCull(){
+        if(view==null||!NightTransition.IsNightScene(SceneManager.GetActiveScene().name))return;
+        // The meteor's full bounds must survive geometry clipping before fog runs.
+        // The original 150m plane otherwise slices it like an invisible wall.
+        view.farClipPlane=Mathf.Max(authoredFarClip,MeteorGlow.RequiredViewDistance(view.transform.position));
     }
 
     // The visibility mask is geometric camera space. Fog must run before lens
@@ -56,6 +65,7 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
 
     private void OnDisable()
     {
+        if(view!=null)view.farClipPlane=authoredFarClip;
         if (material != null) {if(Application.isPlaying)Destroy(material);else DestroyImmediate(material);}
         material = null;
         if(maskCamera!=null){if(Application.isPlaying)Destroy(maskCamera.gameObject);else DestroyImmediate(maskCamera.gameObject);}maskCamera=null;

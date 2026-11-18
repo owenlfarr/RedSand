@@ -4,12 +4,32 @@ using UnityEngine.SceneManagement;
 [ExecuteAlways]
 public sealed class MeteorGlow : MonoBehaviour
 {
+    static readonly System.Collections.Generic.List<Renderer> distantMeshes=new System.Collections.Generic.List<Renderer>();
+    static float nextMeshRefresh=-1;
+    public static float RequiredViewDistance(Vector3 eye){
+        // Also recognize authored spheres by their material, regardless of name.
+        if(Time.realtimeSinceStartup>=nextMeshRefresh){
+            nextMeshRefresh=Time.realtimeSinceStartup+1;distantMeshes.Clear();
+            foreach(var renderer in Resources.FindObjectsOfTypeAll<MeshRenderer>()){
+                if(!renderer.gameObject.scene.IsValid()||!renderer.gameObject.scene.isLoaded)continue;
+                foreach(var material in renderer.sharedMaterials)
+                    if(material!=null&&material.shader!=null&&material.shader.name=="RedSand/Burning Meteor"){distantMeshes.Add(renderer);break;}
+            }
+        }
+        float distance=0;
+        foreach(var renderer in distantMeshes){
+            if(renderer==null||!renderer.enabled||!renderer.gameObject.activeInHierarchy)continue;
+            var bounds=renderer.bounds;distance=Mathf.Max(distance,Vector3.Distance(eye,bounds.center)+bounds.extents.magnitude+10);
+        }
+        return distance;
+    }
     public Material surfaceMaterial;
     Renderer[] meshes;
     void OnEnable(){meshes=GetComponentsInChildren<Renderer>();}
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Initialize(){SceneManager.sceneLoaded-=Loaded;SceneManager.sceneLoaded+=Loaded;Loaded(SceneManager.GetActiveScene(),LoadSceneMode.Single);}
     static void Loaded(Scene scene,LoadSceneMode mode){
+        nextMeshRefresh=-1;
         if(!NightTransition.IsNightScene(scene.name))return;
         var prefab=Resources.Load<GameObject>("BurningMeteor");if(prefab==null){Debug.LogWarning("Meteor prefab is not installed.");return;}
         foreach(var root in scene.GetRootGameObjects())foreach(var candidate in root.GetComponentsInChildren<Transform>(true)){

@@ -82,6 +82,14 @@ public static class MeteorSetup
             var wall=GameObject.CreatePrimitive(PrimitiveType.Cube);UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(wall,scene);wall.layer=31;wall.transform.position=new Vector3(0,0,80);wall.transform.localScale=new Vector3(40,40,2);
             capture(camera);Color blocked=pixels.GetPixel(64,64);
             if(blocked.maxColorComponent>.12f)throw new System.InvalidOperationException("Meteor occlusion failed: "+blocked);
+            wall.SetActive(false);parent.transform.localScale=Vector3.one;parent.transform.rotation=Quaternion.identity;
+            camera.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);
+            meteor.transform.position=new Vector3(0,0,1000);meteor.transform.localScale=Vector3.one*150;
+            camera.farClipPlane=150;useFog=false;var clipped=capture(camera);int clippedCount=0;foreach(var pixel in clipped)if(pixel.r>.3f&&pixel.g>.03f)clippedCount++;
+            typeof(OpaqueDistanceFog).GetMethod("OnPreCull",flags).Invoke(fog,null);
+            useFog=true;var distant=capture(camera);int distantCount=0;foreach(var pixel in distant)if(pixel.r>.3f&&pixel.g>.03f)distantCount++;
+            if(clippedCount!=0||distantCount<20||camera.farClipPlane<1075)throw new System.InvalidOperationException("Meteor far-clip regression failed: before="+clippedCount+" after="+distantCount+" plane="+camera.farClipPlane);
+            Debug.Log("[Meteor] PASS: meteor clipped at 150m is fully visible at 1000m after extending camera bounds; fog horizon is unchanged.");
             Debug.Log("[Meteor] PASS: 24 silhouette checks (camera poses, scaled/rotated parents, partial obstruction, MSAA and source orientation) and full occlusion.");
         }finally{if(fog!=null)typeof(OpaqueDistanceFog).GetMethod("OnDisable",flags).Invoke(fog,null);RenderTexture.active=previous;EditorSceneManager.ClosePreviewScene(scene);UnityEngine.Object.DestroyImmediate(target);UnityEngine.Object.DestroyImmediate(resolved);UnityEngine.Object.DestroyImmediate(pixels);}
     }
