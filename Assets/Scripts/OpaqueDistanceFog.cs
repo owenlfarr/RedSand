@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Rendering;
 
 /// <summary>Final camera-depth fog: distant pixels contain no recoverable scene detail.</summary>
 [RequireComponent(typeof(Camera))]
@@ -34,7 +35,14 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
         material.SetFloat("_FogEnd", Mathf.Max(fogStart + 1f, fogEnd));
         // Pure black must remain the same for geometry and sky, with no gray haze.
         material.SetColor("_FogColor", Color.black);
-        Graphics.Blit(source, destination, material);
+        var meteor=RenderTexture.GetTemporary(source.width,source.height,0,RenderTextureFormat.ARGBHalf);
+        var commands=new CommandBuffer {name="Meteor fog exception"};
+        try{
+            commands.SetRenderTarget(meteor);commands.ClearRenderTarget(false,true,Color.clear);
+            commands.SetViewProjectionMatrices(view.worldToCameraMatrix,GL.GetGPUProjectionMatrix(view.projectionMatrix,true));
+            MeteorGlow.DrawFogException(commands,view);Graphics.ExecuteCommandBuffer(commands);
+            material.SetTexture("_MeteorTex",meteor);Graphics.Blit(source,destination,material);
+        }finally{commands.Release();RenderTexture.ReleaseTemporary(meteor);}
     }
 
     private void OnDisable()

@@ -11,6 +11,7 @@ Shader "Hidden/RedSand/OpaqueDistanceFog"
             #pragma fragment frag
             #include "UnityCG.cginc"
             sampler2D _MainTex;
+            sampler2D _MeteorTex;
             float4 _MainTex_TexelSize;
             UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
             float4 _FogColor;
@@ -28,10 +29,10 @@ Shader "Hidden/RedSand/OpaqueDistanceFog"
                 float distanceFromCamera = eyeDistance * length(float3(rayXY, 1));
                 // A hard saturation removes ALL scene contrast beyond the fog horizon.
                 // Include the sky so fogged mountains cannot silhouette against it.
-                if (distanceFromCamera >= _FogEnd) return float4(_FogColor.rgb, 1);
                 float amount = smoothstep(_FogStart, _FogEnd, distanceFromCamera);
                 float4 source = tex2D(_MainTex, input.uv);
-                return float4(lerp(source.rgb, _FogColor.rgb, amount), source.a);
+                float4 meteor = tex2D(_MeteorTex, input.uv);
+                return float4(lerp(lerp(source.rgb,_FogColor.rgb,amount),meteor.rgb,meteor.a),source.a);
             }
             ENDCG
         }
