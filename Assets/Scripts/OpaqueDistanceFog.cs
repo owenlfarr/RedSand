@@ -1,6 +1,5 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using UnityEngine.Rendering;
 
 /// <summary>Final camera-depth fog: distant pixels contain no recoverable scene detail.</summary>
 [RequireComponent(typeof(Camera))]
@@ -10,7 +9,8 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
     [SerializeField, Min(0f)] private float fogStart = 35f;
     [SerializeField, Min(1f)] private float fogEnd = 70f;
     private Material material;
-    private Material meteorMask;
+    private Shader meteorMaskShader;
+    private Camera maskCamera;
     private Camera view;
 
     private void OnEnable()
@@ -22,8 +22,7 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
             material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
         else
             Debug.LogError("Opaque distance fog shader is missing or unsupported.", this);
-        var maskShader=Resources.Load<Shader>("MeteorFogMask");
-        if(maskShader!=null&&maskShader.isSupported)meteorMask=new Material(maskShader){hideFlags=HideFlags.HideAndDontSave};
+        meteorMaskShader=Resources.Load<Shader>("MeteorFogMask");
     }
 
     private void OnRenderImage(RenderTexture source, RenderTexture destination)
@@ -38,24 +37,23 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
         material.SetFloat("_FogEnd", Mathf.Max(fogStart + 1f, fogEnd));
         // Pure black must remain the same for geometry and sky, with no gray haze.
         material.SetColor("_FogColor", Color.black);
-        var meteor=RenderTexture.GetTemporary(source.width,source.height,0,RenderTextureFormat.ARGBHalf);
-        var commands=new CommandBuffer {name="Meteor fog exception"};
+        int samples=view.allowMSAA?Mathf.Max(1,view.targetTexture!=null?view.targetTexture.antiAliasing:QualitySettings.antiAliasing):1;
+        var meteor=RenderTexture.GetTemporary(source.width,source.height,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Default,samples);
         try{
-            commands.SetRenderTarget(meteor);commands.ClearRenderTarget(false,true,Color.clear);
-            // OnRenderImage runs after blits may have changed Unity's implicit
-            // matrices. Supply explicit camera matrices to the mask vertex pass.
-            commands.SetGlobalMatrix("_MeteorViewProjection",GL.GetGPUProjectionMatrix(view.projectionMatrix,true)*view.worldToCameraMatrix);
-            commands.SetGlobalMatrix("_MeteorWorldToView",view.worldToCameraMatrix);
-            commands.SetGlobalVector("_MeteorTargetSize",new Vector4(source.width,source.height,0,0));
-            if(meteorMask!=null)MeteorGlow.DrawFogException(commands,view,meteorMask);Graphics.ExecuteCommandBuffer(commands);
+            if(maskCamera==null){var helper=new GameObject("Meteor visibility camera"){hideFlags=HideFlags.HideAndDontSave};maskCamera=helper.AddComponent<Camera>();maskCamera.enabled=false;}
+            maskCamera.CopyFrom(view);maskCamera.enabled=false;maskCamera.transform.SetPositionAndRotation(view.transform.position,view.transform.rotation);
+            if(view.scene.IsValid())maskCamera.scene=view.scene;
+            maskCamera.targetTexture=meteor;maskCamera.rect=new Rect(0,0,1,1);maskCamera.clearFlags=CameraClearFlags.SolidColor;maskCamera.backgroundColor=Color.clear;maskCamera.depthTextureMode=DepthTextureMode.None;maskCamera.allowHDR=false;maskCamera.allowMSAA=view.allowMSAA;
+            if(meteorMaskShader!=null)maskCamera.RenderWithShader(meteorMaskShader,"RenderType");
+            else {var previous=RenderTexture.active;RenderTexture.active=meteor;GL.Clear(true,true,Color.clear);RenderTexture.active=previous;}
             material.SetTexture("_MeteorTex",meteor);Graphics.Blit(source,destination,material);
-        }finally{commands.Release();RenderTexture.ReleaseTemporary(meteor);}
+        }finally{if(maskCamera!=null)maskCamera.targetTexture=null;RenderTexture.ReleaseTemporary(meteor);}
     }
 
     private void OnDisable()
     {
         if (material != null) {if(Application.isPlaying)Destroy(material);else DestroyImmediate(material);}
         material = null;
-        if(meteorMask!=null){if(Application.isPlaying)Destroy(meteorMask);else DestroyImmediate(meteorMask);}meteorMask=null;
+        if(maskCamera!=null){if(Application.isPlaying)Destroy(maskCamera.gameObject);else DestroyImmediate(maskCamera.gameObject);}maskCamera=null;
     }
 }

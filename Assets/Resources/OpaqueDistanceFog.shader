@@ -31,10 +31,15 @@ Shader "Hidden/RedSand/OpaqueDistanceFog"
                 // Include the sky so fogged mountains cannot silhouette against it.
                 float amount = smoothstep(_FogStart, _FogEnd, distanceFromCamera);
                 float4 source = tex2D(_MainTex, input.uv);
-                float4 meteor = tex2D(_MeteorTex, input.uv);
+                // Both auxiliary textures follow camera/depth orientation. The
+                // source color can be flipped independently when MSAA resolves.
+                float4 meteor = tex2D(_MeteorTex, depthUV);
+                // Source color already contains antialiased silhouette coverage.
+                // Applying fractional coverage again would erode the edge twice.
+                float meteorVisible = step(.001,meteor.r);
                 // The mask only exempts existing scene pixels from fog. Never draw
                 // a second colored object over the camera image.
-                return float4(lerp(lerp(source.rgb,_FogColor.rgb,amount),source.rgb,saturate(meteor.r)),source.a);
+                return float4(lerp(lerp(source.rgb,_FogColor.rgb,amount),source.rgb,saturate(meteorVisible)),source.a);
             }
             ENDCG
         }

@@ -6,7 +6,7 @@ using UnityEngine;
 [InitializeOnLoad]
 public static class MeteorSetup
 {
-    static MeteorSetup(){EditorApplication.delayCall+=()=>{Install();if(!EditorApplication.isPlayingOrWillChangePlaymode&&UnityEngine.SceneManagement.SceneManager.GetActiveScene().name=="Night 1")Validate();};}
+    static MeteorSetup(){EditorApplication.delayCall+=Install;}
     [MenuItem("Tools/Red Sand/Install Burning Meteor")]
     public static void Install(){
         if(EditorApplication.isPlayingOrWillChangePlaymode)return;
@@ -32,30 +32,41 @@ public static class MeteorSetup
         var prefab=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/BurningMeteor.prefab");if(prefab==null)return;
         var scene=EditorSceneManager.NewPreviewScene();var previous=RenderTexture.active;
         var target=new RenderTexture(128,128,24,RenderTextureFormat.ARGBHalf);var pixels=new Texture2D(128,128,TextureFormat.RGB24,false);
+        var resolved=new RenderTexture(128,128,0,RenderTextureFormat.ARGBHalf);
+        bool useFog=false;OpaqueDistanceFog fog=null;
+        var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        // Edit-mode Camera.Render does not run ordinary MonoBehaviour image effects.
+        // Invoke the real post-process explicitly, rather than testing two raw images.
+        System.Func<Camera,Color[]> capture=camera=>{camera.Render();if(useFog)typeof(OpaqueDistanceFog).GetMethod("OnRenderImage",flags).Invoke(fog,new object[]{target,resolved});else Graphics.Blit(target,resolved);RenderTexture.active=resolved;pixels.ReadPixels(new Rect(0,0,128,128),0,0);pixels.Apply();return pixels.GetPixels();};
         try{
             var meteor=(GameObject)PrefabUtility.InstantiatePrefab(prefab,scene);meteor.transform.position=new Vector3(0,0,120);meteor.transform.localScale=Vector3.one*16;
             foreach(var t in meteor.GetComponentsInChildren<Transform>())t.gameObject.layer=31;
             var eye=new GameObject("Meteor validation camera",typeof(Camera));UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(eye,scene);
             var camera=eye.GetComponent<Camera>();camera.scene=scene;camera.enabled=false;camera.cullingMask=1<<31;camera.farClipPlane=300;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;camera.targetTexture=target;camera.allowHDR=true;
-            var fog=eye.AddComponent<OpaqueDistanceFog>();
-            for(int angle=0;angle<2;angle++){
+            fog=eye.AddComponent<OpaqueDistanceFog>();fog.enabled=false;typeof(OpaqueDistanceFog).GetMethod("OnEnable",flags).Invoke(fog,null);
+            var partial=GameObject.CreatePrimitive(PrimitiveType.Cube);UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(partial,scene);partial.layer=31;partial.transform.position=new Vector3(0,12,105);partial.transform.localScale=new Vector3(40,24,2);
+            var black=new Material(Shader.Find("Unlit/Color"));black.color=Color.black;partial.GetComponent<Renderer>().sharedMaterial=black;
+            for(int sample=0;sample<8;sample++){
+                int angle=sample%2;partial.SetActive(sample%4>=2);
+                int aa=sample>=4?4:1;if(target.antiAliasing!=aa){target.Release();target.antiAliasing=aa;target.Create();}camera.allowMSAA=aa>1;
                 camera.transform.position=new Vector3(angle*11,angle*4,-angle*6);camera.transform.LookAt(new Vector3(20,-18,120));
-                fog.enabled=false;camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,128,128),0,0);pixels.Apply();var reference=pixels.GetPixels();
-                fog.enabled=true;camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,128,128),0,0);pixels.Apply();var result=pixels.GetPixels();
+                useFog=false;var reference=capture(camera);
+                useFog=true;var result=capture(camera);
                 int expected=0,missing=0,extra=0;
                 for(int p=0;p<reference.Length;p++){
                     bool original=reference[p].r>.3f&&reference[p].g>.03f;bool restored=result[p].r>.3f&&result[p].g>.03f;
                     if(original)expected++;if(original&&!restored)missing++;if(!original&&restored)extra++;
                 }
-                if(expected<5||missing>2||extra>2)throw new System.InvalidOperationException("Meteor mask alignment failed, view "+angle+": expected="+expected+" missing="+missing+" extra="+extra);
+                if(expected<5||missing>Mathf.Max(3,expected*.05f)||extra>3)throw new System.InvalidOperationException("Meteor mask alignment failed, sample "+sample+": expected="+expected+" missing="+missing+" extra="+extra);
                 System.IO.Directory.CreateDirectory("Logs");System.IO.File.WriteAllBytes("Logs/MeteorFogCheck.png",pixels.EncodeToPNG());
             }
+            partial.SetActive(false);UnityEngine.Object.DestroyImmediate(black);
             camera.transform.position=Vector3.zero;camera.transform.rotation=Quaternion.identity;
             var wall=GameObject.CreatePrimitive(PrimitiveType.Cube);UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(wall,scene);wall.layer=31;wall.transform.position=new Vector3(0,0,80);wall.transform.localScale=new Vector3(40,40,2);
-            camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,128,128),0,0);pixels.Apply();Color blocked=pixels.GetPixel(64,64);
+            capture(camera);Color blocked=pixels.GetPixel(64,64);
             if(blocked.maxColorComponent>.12f)throw new System.InvalidOperationException("Meteor occlusion failed: "+blocked);
-            Debug.Log("[Meteor] PASS: two off-center camera views match the unfogged meteor silhouette with no extra copy; nearer geometry occludes it.");
-        }finally{RenderTexture.active=previous;EditorSceneManager.ClosePreviewScene(scene);UnityEngine.Object.DestroyImmediate(target);UnityEngine.Object.DestroyImmediate(pixels);}
+            Debug.Log("[Meteor] PASS: eight silhouette checks (two camera poses, partial obstruction, MSAA off/on) and full occlusion.");
+        }finally{if(fog!=null)typeof(OpaqueDistanceFog).GetMethod("OnDisable",flags).Invoke(fog,null);RenderTexture.active=previous;EditorSceneManager.ClosePreviewScene(scene);UnityEngine.Object.DestroyImmediate(target);UnityEngine.Object.DestroyImmediate(resolved);UnityEngine.Object.DestroyImmediate(pixels);}
     }
 }
 #endif

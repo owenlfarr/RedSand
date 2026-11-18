@@ -2,6 +2,7 @@ Shader "RedSand/Burning Meteor"
 {
     Properties
     {
+        [HideInInspector] _MeteorVisibility("Meteor visibility marker",Float)=1
         [HDR] _HotColor("Yellow hot core",Color)=(3.5,2.0,.15,1)
         [HDR] _WarmColor("Orange fire",Color)=(2.5,.38,.025,1)
         [HDR] _CoolColor("Red crust",Color)=(.7,.025,.005,1)
