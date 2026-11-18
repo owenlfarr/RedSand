@@ -16,13 +16,13 @@ public sealed class SurvivalTutorial : MonoBehaviour
     static readonly Step[] Steps = {
         new Step(Action.Move,"USE WASD TO MOVE","Walk a few metres to get familiar with your suit."),
         new Step(Action.Look,"LOOK AROUND WITH THE MOUSE","Check your surroundings. Keep an eye on your crew."),
-        new Step(Action.Drill,"PRESS E AT THE DRILL CONTROL","The drill produces shared materials while powered. Aim at its highlighted button and toggle it."),
-        new Step(Action.Radar,"LOCATE THREATS WITH THE RADAR PAD","Press E at the red-outlined pad to scan. Read the results before choosing a defense; scans have limited uses and a cooldown."),
-        new Step(Action.Defense,"ACTIVATE THE DEFENSE PAD","Press E at the red-outlined pad to deal with nearby threats. Check the result; the defense must cool down before reuse."),
+        new Step(Action.Drill,"KEEP THE DRILL RUNNING","Follow the arrow; press E at the control. A powered drill supplies the crew with materials for repairs."),
+        new Step(Action.Radar,"CHECK DISTANCES WITH THE LOCATOR","Press E to check threat distances. Scan regularly: neglecting the locator lets the Surveyor advance toward the bunker."),
+        new Step(Action.Defense,"SAVE DEFENSE FOR CLOSE THREATS","Check locator distances first. Only press E when a threat is close; activating too early wastes the defense cooldown."),
         new Step(Action.Broadcast,"USE THE ONE-WAY PA SCREEN","Aim at the red-outlined station and hold E to speak to the crew. They can hear your broadcast, but cannot reply through this screen."),
         new Step(Action.Tablet,"PRESS 1 TO EQUIP YOUR TABLET","The handheld scanner helps you find the bunker. Left-click while equipped to scan."),
         new Step(Action.Surface,"STEP OUTSIDE THE BUNKER","Watch your oxygen gauge: your suit consumes oxygen on the surface."),
-        new Step(Action.Recharge,"RETURN TO THE BUNKER TO RECHARGE","Follow the highlighted shelter. Stay inside until your oxygen starts replenishing; bunker power is required.")
+        new Step(Action.Recharge,"RETURN TO THE BUNKER TO RECHARGE","Follow the arrow back to shelter before oxygen runs out. Stay inside to refill; bunker power is required.")
     };
     static int progress;
     static bool finished;
@@ -84,6 +84,8 @@ public sealed class SurvivalTutorial : MonoBehaviour
         if(Steps[step].action==Action.Recharge&&tablet!=null)target=tablet.bunkerArrowWaypoint;
         if(Steps[step].action==Action.Radar){radar=Nearest<RadarSystem>();if(radar!=null)target=radar.objectiveTransform!=null?radar.objectiveTransform:radar.transform;}
         if(Steps[step].action==Action.Defense){defense=Nearest<DefenseSystem>();if(defense!=null)target=defense.objectiveTransform!=null?defense.objectiveTransform:defense.transform;}
+        if(defense!=null&&Steps[step].action==Action.Defense)
+            detail.text="Check locator distances first. Only press E for a threat within "+defense.threatRadius.ToString("0")+" m of the objective. Too early wastes the cooldown.";
         if(Steps[step].action==Action.Broadcast){radio=Nearest<RadioBroadcastStation>();if(radio!=null)target=radio.transform;}
         if((Steps[step].action==Action.Radar||Steps[step].action==Action.Defense||Steps[step].action==Action.Broadcast)&&target==null)
             detail.text="This station is unavailable in this area. Press ENTER to continue.";
@@ -132,7 +134,7 @@ public sealed class SurvivalTutorial : MonoBehaviour
     void Build()
     {
         canvasObject=new GameObject("Local survival tutorial",typeof(Canvas),typeof(CanvasScaler));
-        var canvas=canvasObject.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=200;
+        var canvas=canvasObject.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=20000;
         var scaler=canvasObject.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scaler.referenceResolution=new Vector2(1920,1080);
         var panel=new GameObject("Tutorial card",typeof(RectTransform),typeof(Image),typeof(CanvasGroup));panel.transform.SetParent(canvasObject.transform,false);
         var rect=panel.GetComponent<RectTransform>();rect.anchorMin=rect.anchorMax=new Vector2(0,1);rect.pivot=new Vector2(0,1);rect.anchoredPosition=new Vector2(28,-120);rect.sizeDelta=new Vector2(540,220);
@@ -146,7 +148,8 @@ public sealed class SurvivalTutorial : MonoBehaviour
         var rule=new GameObject("Mars red rule",typeof(RectTransform),typeof(Image));rule.transform.SetParent(panel.transform,false);
         var rr=rule.GetComponent<RectTransform>();rr.anchorMin=new Vector2(0,.985f);rr.anchorMax=Vector2.one;rr.offsetMin=rr.offsetMax=Vector2.zero;rule.GetComponent<Image>().color=new Color(.8f,.22f,.10f);rule.GetComponent<Image>().raycastTarget=false;
         var arrow=new GameObject("Target direction arrow",typeof(RectTransform),typeof(TutorialDirectionArrow));arrow.transform.SetParent(canvasObject.transform,false);
-        marker=arrow.GetComponent<RectTransform>();marker.sizeDelta=new Vector2(28,42);arrow.GetComponent<TutorialDirectionArrow>().raycastTarget=false;
+        marker=arrow.GetComponent<RectTransform>();marker.sizeDelta=new Vector2(48,68);arrow.GetComponent<TutorialDirectionArrow>().raycastTarget=false;
+        var shadow=arrow.AddComponent<Shadow>();shadow.effectColor=new Color(0,0,0,.9f);shadow.effectDistance=new Vector2(2,-3);
         outline=gameObject.AddComponent<TutorialTargetOutline>();outline.enabled=false;
     }
     TMP_Text Label(Transform parent,string value,Vector2 min,Vector2 max,float size,Color color)
@@ -159,13 +162,15 @@ public sealed class SurvivalTutorial : MonoBehaviour
     {
         bool visible=target!=null&&!switching&&player.playerCamera!=null;marker.gameObject.SetActive(visible);if(!visible)return;
         var camera=player.playerCamera.GetComponent<Camera>();if(camera==null){marker.gameObject.SetActive(false);return;}
-        Vector3 screen=camera.WorldToScreenPoint(target.position);
+        Vector3 targetPoint=target.position;
+        var targetCollider=target.GetComponent<Collider>();if(targetCollider!=null)targetPoint=targetCollider.bounds.center;
+        Vector3 screen=camera.WorldToScreenPoint(targetPoint);
         bool offscreen=screen.z<=0||screen.x<80||screen.x>Screen.width-80||screen.y<70||screen.y>Screen.height-220;
         Vector2 direction=(Vector2)screen-new Vector2(Screen.width*.5f,Screen.height*.5f);
         if(screen.z<0)direction=-direction;
         if(direction.sqrMagnitude<1)direction=Vector2.down;
         if(offscreen){direction.Normalize();float radius=Mathf.Min(Screen.width,Screen.height)*.36f;screen=(Vector2)new Vector2(Screen.width*.5f,Screen.height*.5f)+direction*radius;}
-        else screen.y+=55;
+        else screen.y+=65+5*Mathf.Sin(Time.unscaledTime*4);
         marker.position=screen;marker.localScale=Vector3.one*(1+.06f*Mathf.Sin(Time.unscaledTime*4));
         marker.localRotation=Quaternion.Euler(0,0,offscreen?Mathf.Atan2(direction.y,direction.x)*Mathf.Rad2Deg-90:180);
         outline.SetTarget(target);outline.ViewCamera=camera;outline.enabled=true;

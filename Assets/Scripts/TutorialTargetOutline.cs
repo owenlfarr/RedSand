@@ -32,13 +32,3 @@ public sealed class TutorialTargetOutline : MonoBehaviour
     }
     void OnDestroy(){if(material!=null)Destroy(material);}
 }
-
-public sealed class TutorialDirectionArrow : MaskableGraphic
-{
-    protected override void OnPopulateMesh(VertexHelper vh)
-    {
-        vh.Clear();Color32 red=new Color(1,.16f,.055f,1);
-        vh.AddVert(new Vector3(0,21),red,Vector2.zero);vh.AddVert(new Vector3(-14,0),red,Vector2.zero);vh.AddVert(new Vector3(14,0),red,Vector2.zero);vh.AddTriangle(0,1,2);
-        vh.AddVert(new Vector3(-4,1),red,Vector2.zero);vh.AddVert(new Vector3(4,1),red,Vector2.zero);vh.AddVert(new Vector3(4,-18),red,Vector2.zero);vh.AddVert(new Vector3(-4,-18),red,Vector2.zero);vh.AddTriangle(3,4,5);vh.AddTriangle(5,6,3);
-    }
-}
