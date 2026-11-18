@@ -6,7 +6,7 @@ using UnityEngine;
 [InitializeOnLoad]
 public static class MeteorSetup
 {
-    static MeteorSetup(){EditorApplication.delayCall+=Install;}
+    static MeteorSetup(){EditorApplication.delayCall+=()=>{Install();if(!EditorApplication.isPlayingOrWillChangePlaymode&&UnityEngine.SceneManagement.SceneManager.GetActiveScene().name=="Night 1")Validate();};}
     [MenuItem("Tools/Red Sand/Install Burning Meteor")]
     public static void Install(){
         if(EditorApplication.isPlayingOrWillChangePlaymode)return;
@@ -37,12 +37,24 @@ public static class MeteorSetup
             foreach(var t in meteor.GetComponentsInChildren<Transform>())t.gameObject.layer=31;
             var eye=new GameObject("Meteor validation camera",typeof(Camera));UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(eye,scene);
             var camera=eye.GetComponent<Camera>();camera.scene=scene;camera.enabled=false;camera.cullingMask=1<<31;camera.farClipPlane=300;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;camera.targetTexture=target;camera.allowHDR=true;
-            eye.AddComponent<OpaqueDistanceFog>();camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,128,128),0,0);pixels.Apply();
-            Color visible=pixels.GetPixel(64,64);System.IO.Directory.CreateDirectory("Logs");System.IO.File.WriteAllBytes("Logs/MeteorFogCheck.png",pixels.EncodeToPNG());
+            var fog=eye.AddComponent<OpaqueDistanceFog>();
+            for(int angle=0;angle<2;angle++){
+                camera.transform.position=new Vector3(angle*11,angle*4,-angle*6);camera.transform.LookAt(new Vector3(20,-18,120));
+                fog.enabled=false;camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,128,128),0,0);pixels.Apply();var reference=pixels.GetPixels();
+                fog.enabled=true;camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,128,128),0,0);pixels.Apply();var result=pixels.GetPixels();
+                int expected=0,missing=0,extra=0;
+                for(int p=0;p<reference.Length;p++){
+                    bool original=reference[p].r>.3f&&reference[p].g>.03f;bool restored=result[p].r>.3f&&result[p].g>.03f;
+                    if(original)expected++;if(original&&!restored)missing++;if(!original&&restored)extra++;
+                }
+                if(expected<5||missing>2||extra>2)throw new System.InvalidOperationException("Meteor mask alignment failed, view "+angle+": expected="+expected+" missing="+missing+" extra="+extra);
+                System.IO.Directory.CreateDirectory("Logs");System.IO.File.WriteAllBytes("Logs/MeteorFogCheck.png",pixels.EncodeToPNG());
+            }
+            camera.transform.position=Vector3.zero;camera.transform.rotation=Quaternion.identity;
             var wall=GameObject.CreatePrimitive(PrimitiveType.Cube);UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(wall,scene);wall.layer=31;wall.transform.position=new Vector3(0,0,80);wall.transform.localScale=new Vector3(40,40,2);
             camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,128,128),0,0);pixels.Apply();Color blocked=pixels.GetPixel(64,64);
-            if(visible.r<.3f||blocked.maxColorComponent>.12f)throw new System.InvalidOperationException("Meteor visibility check failed: visible="+visible+" blocked="+blocked);
-            Debug.Log("[Meteor] PASS: visible past the opaque fog horizon; nearer geometry still occludes it. Screenshot: Logs/MeteorFogCheck.png");
+            if(blocked.maxColorComponent>.12f)throw new System.InvalidOperationException("Meteor occlusion failed: "+blocked);
+            Debug.Log("[Meteor] PASS: two off-center camera views match the unfogged meteor silhouette with no extra copy; nearer geometry occludes it.");
         }finally{RenderTexture.active=previous;EditorSceneManager.ClosePreviewScene(scene);UnityEngine.Object.DestroyImmediate(target);UnityEngine.Object.DestroyImmediate(pixels);}
     }
 }

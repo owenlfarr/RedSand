@@ -32,7 +32,9 @@ Shader "Hidden/RedSand/OpaqueDistanceFog"
                 float amount = smoothstep(_FogStart, _FogEnd, distanceFromCamera);
                 float4 source = tex2D(_MainTex, input.uv);
                 float4 meteor = tex2D(_MeteorTex, input.uv);
-                return float4(lerp(lerp(source.rgb,_FogColor.rgb,amount),meteor.rgb,meteor.a),source.a);
+                // The mask only exempts existing scene pixels from fog. Never draw
+                // a second colored object over the camera image.
+                return float4(lerp(lerp(source.rgb,_FogColor.rgb,amount),source.rgb,saturate(meteor.r)),source.a);
             }
             ENDCG
         }

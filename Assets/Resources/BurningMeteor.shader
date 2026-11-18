@@ -12,7 +12,6 @@ Shader "RedSand/Burning Meteor"
     #include "UnityCG.cginc"
     float4 _HotColor,_WarmColor,_CoolColor;
     float _FlowSpeed,_Scale;
-    UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
     struct appdata {float4 vertex:POSITION;float3 normal:NORMAL;};
     struct v2f {float4 pos:SV_POSITION;float3 local:TEXCOORD0;float3 normal:TEXCOORD1;float3 view:TEXCOORD2;float4 screen:TEXCOORD3;float depth:TEXCOORD4;};
     v2f vert(appdata v){v2f o;o.pos=UnityObjectToClipPos(v.vertex);o.local=v.vertex.xyz;o.normal=UnityObjectToWorldNormal(v.normal);o.view=WorldSpaceViewDir(v.vertex);o.screen=ComputeScreenPos(o.pos);o.depth=-UnityObjectToViewPos(v.vertex).z;return o;}
@@ -27,11 +26,6 @@ Shader "RedSand/Burning Meteor"
         color=lerp(color,_HotColor.rgb,veins*.85);color+=_WarmColor.rgb*rim*.65;
         return float4(color*(.94+.06*sin(t*3)),1);
     }
-    float4 restore(v2f i):SV_Target{
-        float scene=LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture,UNITY_PROJ_COORD(i.screen)));
-        // Fog is bypassed, but nearer terrain and buildings still occlude the meteor.
-        clip(scene-i.depth+max(.03,i.depth*.00002));return fire(i);
-    }
     float4 frag(v2f i):SV_Target{return fire(i);}
     ENDCG
     SubShader
@@ -43,17 +37,6 @@ Shader "RedSand/Burning Meteor"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 3.0
-            ENDCG
-        }
-        Pass
-        {
-            Name "FogRestore"
-            Tags {"LightMode"="MeteorFogRestore"}
-            ZWrite Off ZTest Always
-            CGPROGRAM
-            #pragma vertex vert
-            #pragma fragment restore
             #pragma target 3.0
             ENDCG
         }
