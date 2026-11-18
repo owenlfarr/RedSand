@@ -82,13 +82,10 @@ public class NetworkGameState : NetworkBehaviour
         if (partyWipeStarted < 0) partyWipeStarted = Time.realtimeSinceStartupAsDouble;
         if (Time.realtimeSinceStartupAsDouble - partyWipeStarted < 5) return;
         returningAfterWipe = true;
-        ReturnPartyToMenuClientRpc();
-    }
-
-    [ClientRpc]
-    private void ReturnPartyToMenuClientRpc()
-    {
-        NetworkManager.GetComponent<Networking.RelayPartyManager>()?.ReturnToMainMenuAfterMatch();
+        // Keep the Relay session alive and let NGO synchronize one scene change
+        // to every peer. Shutting down each machine here destroys the lobby and
+        // leaves clients with no shared party to return to.
+        NetworkManager.GetComponent<Networking.RelayPartyManager>()?.ReturnPartyToLobbyAfterWipe();
     }
 
     public override void OnDestroy()

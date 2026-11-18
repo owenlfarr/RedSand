@@ -318,10 +318,12 @@ public sealed class LobbyBrowserIntegrationTest : MonoBehaviour
         await CampaignChecks(true);
         Signal("wipe");
         double started = Time.realtimeSinceStartupAsDouble;
+        string wipeLobbyCode = party.LatestJoinCode;
         foreach (var client in Network.ConnectedClientsList.ToArray()) client.PlayerObject.GetComponent<OxygenSystem>().MarkDeadFromMonster();
-        await Wait(() => SceneManager.GetActiveScene().name == "MainMenu" && !Network.IsListening && !Network.ShutdownInProgress,
-            20, "host wipe disconnects and returns to menu");
+        await Wait(() => SceneManager.GetActiveScene().name == "MainMenu" && Network.IsListening && !Network.ShutdownInProgress,
+            20, "host wipe returns the connected party to the lobby");
         Check(Time.realtimeSinceStartupAsDouble - started >= 4.9, "wipe waits five real seconds");
+        Check(party.HasActiveHostParty && party.LatestJoinCode == wipeLobbyCode, "host retains the same lobby after wipe");
         await Wait(() => Has("client-returned") && Has("observer-returned") && Has("fourth-returned"), 20, "all peers returned after wipe");
     }
 
@@ -375,9 +377,11 @@ public sealed class LobbyBrowserIntegrationTest : MonoBehaviour
     {
         await CampaignChecks(false);
         await Wait(() => Has("wipe"), 60, "party wipe started");
-        await Wait(() => SceneManager.GetActiveScene().name == "MainMenu" && !Network.IsListening && !Network.ShutdownInProgress,
-            20, "client wipe disconnects and returns to menu");
+        string wipeLobbyCode = party.LatestJoinCode;
+        await Wait(() => SceneManager.GetActiveScene().name == "MainMenu" && Network.IsListening && !Network.ShutdownInProgress,
+            20, "client wipe returns to the connected lobby");
         Check(Cursor.lockState == CursorLockMode.None && !AudioListener.pause, "menu restores cursor and audio after wipe");
+        Check(party.LatestJoinCode == wipeLobbyCode && !string.IsNullOrEmpty(party.LatestJoinCode), "client retains the same lobby code after wipe");
         Signal(role + "-returned");
         await Wait(() => Has("complete"), 20, "host finished");
     }

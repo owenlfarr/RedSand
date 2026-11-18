@@ -529,6 +529,7 @@ namespace Networking
         }
 
         private bool returningToMainMenu;
+        private bool returningToLobbyAfterWipe;
         private string pendingDisconnectNotice;
 
         public void HandleConnectionLoss(ulong clientId)
@@ -564,6 +565,44 @@ namespace Networking
                 SceneManager.LoadScene(menuSceneName);
             }
             finally { returningToMainMenu = false; }
+        }
+
+        /// <summary>
+        /// Return the whole party to the existing lobby after a party wipe.
+        /// This deliberately keeps NGO/Relay connected so all peers see the
+        /// same MainMenu scene and retain the host's join code and roster.
+        /// </summary>
+        public void ReturnPartyToLobbyAfterWipe()
+        {
+            if (returningToLobbyAfterWipe || returningToMainMenu) return;
+            var nm = NetworkManager.Singleton;
+            if (nm == null || !nm.IsServer || !nm.IsListening || nm.SceneManager == null)
+            {
+                Debug.LogWarning("[RelayPartyManager] Cannot return wiped party to its lobby: host scene management is unavailable.");
+                return;
+            }
+
+            returningToLobbyAfterWipe = true;
+            matchStarted = true;
+            statusText = "Returning crew to lobby...";
+
+            // Player objects belong to the gameplay scene. Despawn them before
+            // loading the menu so the previous dead avatars cannot persist in
+            // the lobby; the normal spawn-after-load path recreates them for
+            // the next match.
+            foreach (var client in new List<NetworkClient>(nm.ConnectedClientsList))
+            {
+                if (client.PlayerObject != null && client.PlayerObject.IsSpawned)
+                    client.PlayerObject.Despawn(true);
+            }
+
+            var result = nm.SceneManager.LoadScene(menuSceneName, LoadSceneMode.Single);
+            if (result != SceneEventProgressStatus.Started)
+            {
+                returningToLobbyAfterWipe = false;
+                matchStarted = true;
+                Debug.LogError($"[RelayPartyManager] Failed to return party to lobby: {result}");
+            }
         }
 
         public void LeaveLobbyFromUI()
@@ -942,9 +981,14 @@ namespace Networking
                 AutoBindLobbyVisuals();
                 InitializeAstronautFloatSlots(true);
                 EnsureLoadingIndicatorExists();
-                SetLobbyUIState(false);
+                var nm = NetworkManager.Singleton;
+                bool connectedLobby = nm != null && nm.IsListening && !string.IsNullOrEmpty(latestJoinCode);
+                SetLobbyUIState(connectedLobby);
                 RefreshLobbyCodeUI();
                 UpdateLobbyAstronautVisuals();
+                if (connectedLobby && lobbyBrowser != null && nm.IsHost)
+                    _ = lobbyBrowser.RestoreAfterFailedStart();
+                returningToLobbyAfterWipe = false;
             }
 
             if (FindObjectOfType<NightTimeManager>() == null)
