@@ -25,6 +25,10 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
         meteorMaskShader=Resources.Load<Shader>("MeteorFogMask");
     }
 
+    // The visibility mask is geometric camera space. Fog must run before lens
+    // distortion/DOF/motion blur warp the color image; otherwise the unwarped
+    // mask clips a differently positioned, post-processed meteor silhouette.
+    [ImageEffectOpaque]
     private void OnRenderImage(RenderTexture source, RenderTexture destination)
     {
         string scene = SceneManager.GetActiveScene().name;
