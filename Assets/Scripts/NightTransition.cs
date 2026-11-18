@@ -53,7 +53,7 @@ public sealed class NightTransition : MonoBehaviour
     void ShowLoading(){if(loadingStarted<0)loadingStarted=Time.realtimeSinceStartupAsDouble;loadingSymbol.gameObject.SetActive(true);}
     void HideLoading(){loadingSymbol.gameObject.SetActive(false);loadingStarted=-1;}
     bool LoadingDelayComplete=>loadingStarted<0||Time.realtimeSinceStartupAsDouble-loadingStarted>=MinimumNightLoadingSeconds;
-    Image curtain,cardPanel,cardAccent,cardRule;TMP_Text title,cardSubtitle,cardBody,cardFooter;Camera loadingCamera;NetworkManager manager;CustomMessagingManager messages;
+    Image curtain,cardPanel,cardAccent,cardRule;TMP_Text title;Camera loadingCamera;NetworkManager manager;CustomMessagingManager messages;
     Coroutine animation;readonly HashSet<ulong> covered=new HashSet<ulong>();
     int token,nextToken;string expected="";bool busy,localCovered,readySent,showEight,wasOnline,revealing;float nextBroadcast,coverStarted;
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]static void Ensure(){if(instance!=null)return;var root=new GameObject("Persistent Night Transition");DontDestroyOnLoad(root);instance=root.AddComponent<NightTransition>();}
@@ -70,20 +70,14 @@ public sealed class NightTransition : MonoBehaviour
         var scaler=root.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scaler.referenceResolution=new Vector2(1920,1080);scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;
         var black=new GameObject("Black curtain",typeof(RectTransform),typeof(Image));black.transform.SetParent(root.transform,false);var rect=black.GetComponent<RectTransform>();rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=rect.offsetMax=Vector2.zero;curtain=black.GetComponent<Image>();curtain.color=Color.clear;curtain.raycastTarget=false;
         var panel=new GameObject("Detailed night briefing",typeof(RectTransform),typeof(Image),typeof(Outline));panel.transform.SetParent(root.transform,false);
-        var panelRect=panel.GetComponent<RectTransform>();panelRect.anchorMin=new Vector2(.2f,.27f);panelRect.anchorMax=new Vector2(.8f,.73f);panelRect.offsetMin=panelRect.offsetMax=Vector2.zero;
-        cardPanel=panel.GetComponent<Image>();cardPanel.color=new Color(.015f,.025f,.035f,0);cardPanel.raycastTarget=false;
+        var panelRect=panel.GetComponent<RectTransform>();panelRect.anchorMin=new Vector2(.25f,.35f);panelRect.anchorMax=new Vector2(.75f,.65f);panelRect.offsetMin=panelRect.offsetMax=Vector2.zero;
+        cardPanel=panel.GetComponent<Image>();cardPanel.color=new Color(.02f,.008f,.006f,0);cardPanel.raycastTarget=false;
         var outline=panel.GetComponent<Outline>();outline.effectColor=new Color(.65f,.1f,.08f,0);outline.effectDistance=new Vector2(2,-2);
         var accentObject=new GameObject("Briefing accent",typeof(RectTransform),typeof(Image));accentObject.transform.SetParent(panel.transform,false);var accentRect=accentObject.GetComponent<RectTransform>();accentRect.anchorMin=new Vector2(0,.985f);accentRect.anchorMax=Vector2.one;accentRect.offsetMin=accentRect.offsetMax=Vector2.zero;cardAccent=accentObject.GetComponent<Image>();cardAccent.color=new Color(.65f,.1f,.08f,0);
-        var text=new GameObject("Centered night card",typeof(RectTransform),typeof(TextMeshProUGUI));text.transform.SetParent(panel.transform,false);var tr=text.GetComponent<RectTransform>();tr.anchorMin=new Vector2(.08f,.54f);tr.anchorMax=new Vector2(.92f,.86f);tr.offsetMin=tr.offsetMax=Vector2.zero;
-        title=text.GetComponent<TextMeshProUGUI>();title.font=TMP_Settings.defaultFontAsset;title.fontSize=76;title.fontStyle=FontStyles.Bold;title.characterSpacing=4;title.alignment=TextAlignmentOptions.Center;title.color=Color.clear;title.raycastTarget=false;
-        cardSubtitle=CreateCardText(panel.transform,"Briefing subtitle",new Vector2(.08f,.43f),new Vector2(.92f,.53f),18,TextAlignmentOptions.Center);
-        cardBody=CreateCardText(panel.transform,"Briefing body",new Vector2(.12f,.26f),new Vector2(.88f,.41f),24,TextAlignmentOptions.Center);
-        cardRule=CreateCardRule(panel.transform,new Vector2(.27f,.2f),new Vector2(.73f,.202f));
-        cardFooter=CreateCardText(panel.transform,"Briefing footer",new Vector2(.08f,.08f),new Vector2(.92f,.17f),14,TextAlignmentOptions.Center);
+        var text=new GameObject("Centered night card",typeof(RectTransform),typeof(TextMeshProUGUI));text.transform.SetParent(panel.transform,false);var tr=text.GetComponent<RectTransform>();tr.anchorMin=new Vector2(.04f,.18f);tr.anchorMax=new Vector2(.96f,.82f);tr.offsetMin=tr.offsetMax=Vector2.zero;
+        title=text.GetComponent<TextMeshProUGUI>();title.font=TMP_Settings.defaultFontAsset;title.fontSize=78;title.fontStyle=FontStyles.Bold;title.characterSpacing=5;title.alignment=TextAlignmentOptions.Center;title.color=Color.clear;title.raycastTarget=false;
+        cardRule=CreateCardRule(panel.transform,new Vector2(.16f,.015f),new Vector2(.84f,.025f));
         BuildLoadingSymbol(root.transform);
-    }
-    TMP_Text CreateCardText(Transform parent,string name,Vector2 min,Vector2 max,float size,TextAlignmentOptions alignment){
-        var go=new GameObject(name,typeof(RectTransform),typeof(TextMeshProUGUI));go.transform.SetParent(parent,false);var rect=go.GetComponent<RectTransform>();rect.anchorMin=min;rect.anchorMax=max;rect.offsetMin=rect.offsetMax=Vector2.zero;var text=go.GetComponent<TextMeshProUGUI>();text.font=TMP_Settings.defaultFontAsset;text.fontSize=size;text.alignment=alignment;text.color=Color.clear;text.enableWordWrapping=true;text.raycastTarget=false;return text;
     }
     Image CreateCardRule(Transform parent,Vector2 min,Vector2 max){var go=new GameObject("Briefing divider",typeof(RectTransform),typeof(Image));go.transform.SetParent(parent,false);var rect=go.GetComponent<RectTransform>();rect.anchorMin=min;rect.anchorMax=max;rect.offsetMin=rect.offsetMax=Vector2.zero;var image=go.GetComponent<Image>();image.color=Color.clear;image.raycastTarget=false;return image;}
     void BuildLoadingSymbol(Transform parent){
@@ -128,28 +122,11 @@ public sealed class NightTransition : MonoBehaviour
     }
     void SetBlack(float alpha){curtain.color=new Color(0,0,0,alpha);curtain.raycastTarget=alpha>0||busy;}
     void SetTitle(string value,float alpha){
-        title.text=value;title.color=new Color(1,1,1,alpha);
+        title.text=value;title.color=new Color(.95f,.92f,.84f,alpha);
         bool night=alpha>.01f&&value.StartsWith("NIGHT ",StringComparison.OrdinalIgnoreCase);
-        string briefingScene=expected;
-        if(string.IsNullOrEmpty(briefingScene)&&night) briefingScene="Night "+value.Substring(6).Trim();
-        var briefing=GetNightBriefing(briefingScene);
-        cardPanel.color=new Color(.015f,.025f,.025f,night ? .96f : 0f);
+        cardPanel.color=new Color(.02f,.008f,.006f,night ? .9f : 0f);
         cardAccent.color=new Color(.65f,.1f,.08f,night ? 1f : 0f);cardRule.color=new Color(.65f,.1f,.08f,night ? .5f : 0f);
         var outline=cardPanel.GetComponent<Outline>();if(outline!=null)outline.effectColor=new Color(.65f,.1f,.08f,night ? .95f : 0f);
-        cardSubtitle.text=night?briefing.subtitle:"";cardBody.text=night?briefing.body:"";cardFooter.text=night?briefing.footer:"";
-        cardSubtitle.color=new Color(.65f,.95f,1f,night?1:0);cardBody.color=new Color(.95f,.95f,.92f,night?1:0);cardFooter.color=new Color(.55f,.65f,.68f,0);
-    }
-    struct NightBriefingData{public string subtitle,body,footer;public NightBriefingData(string subtitle,string body,string footer){this.subtitle=subtitle;this.body=body;this.footer=footer;}}
-    static NightBriefingData GetNightBriefing(string scene){
-        int number=RadarWearRules.NightNumber(scene);
-        switch(number){
-            case 1:return new NightBriefingData("OUTPOST RED SAND  /  DUST BASIN","Keep the beacon online and bring the crew home before first light.","");
-            case 2:return new NightBriefingData("POWER STATION  /  SUBSURFACE ACCESS","Trace the blackout. Stay together in the dark corridors.","");
-            case 3:return new NightBriefingData("BLIND ZONE  /  DEEP DESERT","Something is listening. Keep moving and never stand alone.","");
-            case 4:return new NightBriefingData("COMMS LEVEL  /  OLD BUNKER","The bunker is no longer quiet. Hold the line until dawn.","");
-            case 5:return new NightBriefingData("FINAL WATCH  /  RED SAND","Every system is degrading. Stay together until first light.","");
-            default:return new NightBriefingData("SURFACE OPERATIONS  /  RED SAND","Keep the crew together and make it to first light.","");
-        }
     }
     IEnumerator Fade(float from,float to,float seconds){float elapsed=0;while(elapsed<seconds){elapsed+=Time.unscaledDeltaTime;SetBlack(Mathf.Lerp(from,to,Mathf.Clamp01(elapsed/seconds)));yield return null;}SetBlack(to);}
     void StartCover(int id,string scene,bool eight){
