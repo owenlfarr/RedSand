@@ -28,6 +28,7 @@ public sealed class SurvivalTutorial : MonoBehaviour
     static bool finished;
     PlayerController player; OxygenSystem oxygen; BunkerTablet tablet;
     CanvasGroup group; GameObject canvasObject; RectTransform marker;
+    Texture2D arrowTexture;Sprite arrowSprite;
     TMP_Text heading, instruction, detail, skip, counter;
     TutorialTargetOutline outline; RadarSystem radar; DefenseSystem defense; RadioBroadcastStation radio;
     string completedAction;
@@ -147,8 +148,20 @@ public sealed class SurvivalTutorial : MonoBehaviour
         skip=Label(panel.transform,"ENTER: SKIP STEP  /  HOLD: SKIP ALL",new Vector2(.045f,.04f),new Vector2(.955f,.15f),12,new Color(.65f,.57f,.50f));
         var rule=new GameObject("Mars red rule",typeof(RectTransform),typeof(Image));rule.transform.SetParent(panel.transform,false);
         var rr=rule.GetComponent<RectTransform>();rr.anchorMin=new Vector2(0,.985f);rr.anchorMax=Vector2.one;rr.offsetMin=rr.offsetMax=Vector2.zero;rule.GetComponent<Image>().color=new Color(.8f,.22f,.10f);rule.GetComponent<Image>().raycastTarget=false;
-        var arrow=new GameObject("Target direction arrow",typeof(RectTransform),typeof(TutorialDirectionArrow));arrow.transform.SetParent(canvasObject.transform,false);
-        marker=arrow.GetComponent<RectTransform>();marker.sizeDelta=new Vector2(48,68);arrow.GetComponent<TutorialDirectionArrow>().raycastTarget=false;
+        var arrow=new GameObject("Target direction arrow",typeof(RectTransform),typeof(CanvasRenderer),typeof(Image));arrow.transform.SetParent(canvasObject.transform,false);
+        marker=arrow.GetComponent<RectTransform>();marker.anchorMin=marker.anchorMax=marker.pivot=new Vector2(.5f,.5f);marker.sizeDelta=new Vector2(48,68);
+        // Use the built-in Image renderer, so no custom Graphic import is required.
+        arrowTexture=new Texture2D(48,68,TextureFormat.RGBA32,false);arrowTexture.name="Tutorial arrow";arrowTexture.filterMode=FilterMode.Bilinear;arrowTexture.wrapMode=TextureWrapMode.Clamp;
+        var pixels=new Color32[48*68];
+        for(int y=0;y<68;y++)for(int x=0;x<48;x++){
+            float distance=Mathf.Abs(x-23.5f);
+            bool head=y>=33&&y<=65&&distance<=(65-y)*.70f;
+            bool stem=y>=3&&y<36&&distance<=6.5f;
+            pixels[y*48+x]=head||stem?new Color32(255,255,255,255):new Color32(0,0,0,0);
+        }
+        arrowTexture.SetPixels32(pixels);arrowTexture.Apply(false,true);
+        arrowSprite=Sprite.Create(arrowTexture,new Rect(0,0,48,68),new Vector2(.5f,.5f),100);
+        var arrowImage=arrow.GetComponent<Image>();arrowImage.sprite=arrowSprite;arrowImage.color=new Color(1,.22f,.08f,1);arrowImage.raycastTarget=false;
         var shadow=arrow.AddComponent<Shadow>();shadow.effectColor=new Color(0,0,0,.9f);shadow.effectDistance=new Vector2(2,-3);
         outline=gameObject.AddComponent<TutorialTargetOutline>();outline.enabled=false;
     }
@@ -175,5 +188,5 @@ public sealed class SurvivalTutorial : MonoBehaviour
         marker.localRotation=Quaternion.Euler(0,0,offscreen?Mathf.Atan2(direction.y,direction.x)*Mathf.Rad2Deg-90:180);
         outline.SetTarget(target);outline.ViewCamera=camera;outline.enabled=true;
     }
-    void OnDestroy(){if(canvasObject!=null)Destroy(canvasObject);}
+    void OnDestroy(){if(canvasObject!=null)Destroy(canvasObject);if(arrowSprite!=null)Destroy(arrowSprite);if(arrowTexture!=null)Destroy(arrowTexture);}
 }
