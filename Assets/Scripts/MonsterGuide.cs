@@ -26,12 +26,15 @@ public sealed class MonsterGuide : MonoBehaviour
     static readonly Color Ink=new Color(.95f,.92f,.84f),Muted=new Color(.54f,.59f,.58f),Red=new Color(.8f,.22f,.10f),Surface=new Color(.035f,.05f,.048f);
     GameObject root,window;Button launch;TMP_FontAsset font,titleFont;RawImage portrait;TMP_Text title,kind,behavior,survival,imageNote,index;
     readonly Button[] rows=new Button[Entries.Length];int selected;
+    RectTransform settingsRect,settingsLabelRect;
+    Vector2 settingsSize,settingsPosition,labelMin,labelMax,labelOffsetMin,labelOffsetMax;
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Install(){SceneManager.sceneLoaded-=Loaded;SceneManager.sceneLoaded+=Loaded;Loaded(SceneManager.GetActiveScene(),LoadSceneMode.Single);}
     static void Loaded(Scene scene,LoadSceneMode mode){if(scene.name=="MainMenu"&&FindFirstObjectByType<MonsterGuide>()==null)new GameObject("Monster Guide").AddComponent<MonsterGuide>();}
     void Start(){Build();}
     void Update(){
         if(root==null)return;
+        if(settingsRect!=null&&launch!=null)launch.gameObject.SetActive(settingsRect.gameObject.activeInHierarchy);
         if(window.activeSelf){if(Input.GetKeyDown(KeyCode.Escape)){Close();return;}if(Input.GetKeyDown(KeyCode.RightArrow))Select((selected+1)%Entries.Length);if(Input.GetKeyDown(KeyCode.LeftArrow))Select((selected+Entries.Length-1)%Entries.Length);}
     }
     void Build(){
@@ -43,6 +46,16 @@ public sealed class MonsterGuide : MonoBehaviour
         var scaler=root.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scaler.referenceResolution=new Vector2(1920,1080);scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;
         launch=Button(root.transform,"MONSTER GUIDE",Vector2.zero,Vector2.zero,Open);
         var launchRect=(RectTransform)launch.transform;launchRect.anchorMin=launchRect.anchorMax=Vector2.zero;launchRect.pivot=Vector2.zero;launchRect.anchoredPosition=new Vector2(120,120);launchRect.sizeDelta=new Vector2(320,44);
+        if(settings!=null){
+            settingsRect=(RectTransform)settings.transform;settingsSize=settingsRect.sizeDelta;settingsPosition=settingsRect.anchoredPosition;
+            float width=settingsRect.rect.width,half=(width-16)*.5f;
+            // Keep the existing menu row's outer edges, with a 16px gutter.
+            launchRect.SetParent(settingsRect.parent,false);launchRect.anchorMin=settingsRect.anchorMin;launchRect.anchorMax=settingsRect.anchorMax;launchRect.pivot=settingsRect.pivot;
+            launchRect.sizeDelta=new Vector2(half,settingsRect.rect.height);launchRect.anchoredPosition=settingsPosition+Vector2.right*(width+16)*.25f;
+            settingsRect.sizeDelta=new Vector2(settingsSize.x-(width-half),settingsSize.y);settingsRect.anchoredPosition=settingsPosition-Vector2.right*(width+16)*.25f;
+            var label=settings.GetComponentInChildren<TMP_Text>(true);
+            if(label!=null){settingsLabelRect=label.rectTransform;labelMin=settingsLabelRect.anchorMin;labelMax=settingsLabelRect.anchorMax;labelOffsetMin=settingsLabelRect.offsetMin;labelOffsetMax=settingsLabelRect.offsetMax;Stretch(label.gameObject,new Vector2(.055f,.08f),new Vector2(.945f,.92f));}
+        }
         window=Panel(root.transform,"Monster archive",Vector2.zero,Vector2.one,new Color(.003f,.006f,.005f,1));
         Text(window.transform,"RED SAND  /  MISSION CONTROL",new Vector2(.055f,.91f),new Vector2(.7f,.95f),16,Muted);
         var h=Text(window.transform,"MONSTER GUIDE",new Vector2(.055f,.82f),new Vector2(.70f,.91f),60,Ink);if(titleFont!=null)h.font=titleFont;
@@ -78,5 +91,9 @@ public sealed class MonsterGuide : MonoBehaviour
     GameObject Panel(Transform parent,string name,Vector2 min,Vector2 max,Color color){var go=new GameObject(name,typeof(RectTransform),typeof(Image));go.transform.SetParent(parent,false);Stretch(go,min,max);go.GetComponent<Image>().color=color;return go;}
     TMP_Text Text(Transform parent,string value,Vector2 min,Vector2 max,int size,Color color){var go=new GameObject("Guide text",typeof(RectTransform),typeof(TextMeshProUGUI));go.transform.SetParent(parent,false);Stretch(go,min,max);var text=go.GetComponent<TextMeshProUGUI>();text.font=font;text.text=value;text.color=color;text.fontSize=size;text.enableAutoSizing=true;text.fontSizeMin=size-3;text.fontSizeMax=size;text.alignment=TextAlignmentOptions.TopLeft;text.raycastTarget=false;return text;}
     Button Button(Transform parent,string label,Vector2 min,Vector2 max,UnityEngine.Events.UnityAction action){var go=Panel(parent,label,min,max,Surface);var b=go.AddComponent<Button>();b.targetGraphic=go.GetComponent<Image>();b.onClick.AddListener(action);var colors=b.colors;colors.highlightedColor=new Color(.8f,.65f,.55f);colors.selectedColor=colors.highlightedColor;b.colors=colors;var text=Text(go.transform,label,new Vector2(.055f,.08f),new Vector2(.945f,.92f),18,Ink);text.alignment=TextAlignmentOptions.MidlineLeft;return b;}
-    void OnDestroy(){if(launch!=null)Destroy(launch.gameObject);if(root!=null)Destroy(root);}
+    void OnDestroy(){
+        if(settingsRect!=null){settingsRect.sizeDelta=settingsSize;settingsRect.anchoredPosition=settingsPosition;}
+        if(settingsLabelRect!=null){settingsLabelRect.anchorMin=labelMin;settingsLabelRect.anchorMax=labelMax;settingsLabelRect.offsetMin=labelOffsetMin;settingsLabelRect.offsetMax=labelOffsetMax;}
+        if(launch!=null)Destroy(launch.gameObject);if(root!=null)Destroy(root);
+    }
 }
