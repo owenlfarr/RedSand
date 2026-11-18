@@ -282,6 +282,7 @@ public class DefenseSystem : NetworkBehaviour
         }
 
         ActivateDefenseOffline();
+        SurvivalTutorial.Report("Defense");
         lastActivationTime = Time.time;
     }
 
@@ -334,11 +335,13 @@ public class DefenseSystem : NetworkBehaviour
         }
 
         ActivateDefenseInternal(isNetworkSession: true);
+        TutorialDefenseClientRpc(new ClientRpcParams { Send=new ClientRpcSendParams { TargetClientIds=new[]{clientId} } });
         lastActivationTime = GetCooldownClockTime();
         LastActivationTimeNetwork.Value = lastActivationTime;
         IsOnCooldownNetwork.Value = true;
     }
 
+    [ClientRpc] void TutorialDefenseClientRpc(ClientRpcParams rpc=default){SurvivalTutorial.Report("Defense");}
     void ActivateDefenseOffline()
     {
         ActivateDefenseInternal(isNetworkSession: false);

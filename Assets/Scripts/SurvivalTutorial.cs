@@ -6,7 +6,7 @@ using TMPro;
 // Local presentation only: never changes time scale or another player's progress.
 public sealed class SurvivalTutorial : MonoBehaviour
 {
-    enum Action { Move, Look, Drill, Tablet, Surface, Recharge }
+    enum Action { Move, Look, Drill, Radar, Defense, Broadcast, Tablet, Surface, Recharge }
     struct Step
     {
         public Action action; public string title, detail;
@@ -17,6 +17,9 @@ public sealed class SurvivalTutorial : MonoBehaviour
         new Step(Action.Move,"USE WASD TO MOVE","Walk a few metres to get familiar with your suit."),
         new Step(Action.Look,"LOOK AROUND WITH THE MOUSE","Check your surroundings. Keep an eye on your crew."),
         new Step(Action.Drill,"PRESS E AT THE DRILL CONTROL","The drill produces shared materials while powered. Aim at its highlighted button and toggle it."),
+        new Step(Action.Radar,"LOCATE THREATS WITH THE RADAR PAD","Press E at the red-outlined pad to scan. Read the results before choosing a defense; scans have limited uses and a cooldown."),
+        new Step(Action.Defense,"ACTIVATE THE DEFENSE PAD","Press E at the red-outlined pad to deal with nearby threats. Check the result; the defense must cool down before reuse."),
+        new Step(Action.Broadcast,"USE THE ONE-WAY PA SCREEN","Aim at the red-outlined station and hold E to speak to the crew. They can hear your broadcast, but cannot reply through this screen."),
         new Step(Action.Tablet,"PRESS 1 TO EQUIP YOUR TABLET","The handheld scanner helps you find the bunker. Left-click while equipped to scan."),
         new Step(Action.Surface,"STEP OUTSIDE THE BUNKER","Watch your oxygen gauge: your suit consumes oxygen on the surface."),
         new Step(Action.Recharge,"RETURN TO THE BUNKER TO RECHARGE","Follow the highlighted shelter. Stay inside until your oxygen starts replenishing; bunker power is required.")
@@ -25,7 +28,14 @@ public sealed class SurvivalTutorial : MonoBehaviour
     static bool finished;
     PlayerController player; OxygenSystem oxygen; BunkerTablet tablet;
     CanvasGroup group; GameObject canvasObject; RectTransform marker;
-    TMP_Text heading, instruction, detail, skip, markerText;
+    TMP_Text heading, instruction, detail, skip, counter;
+    TutorialTargetOutline outline; RadarSystem radar; DefenseSystem defense; RadioBroadcastStation radio;
+    string completedAction;
+    public static void Report(string action)
+    {
+        foreach(var tutorial in FindObjectsByType<SurvivalTutorial>(FindObjectsSortMode.None))
+            if(tutorial.Local&&tutorial.initialized&&!tutorial.switching&&!finished) tutorial.completedAction=action;
+    }
     DrillSystem drill; Transform target;
     Vector3 origin; Quaternion lookOrigin; float walked, looked, enterHeld, transition, baselineOxygen;
     bool initialized, switching, enterDown, drillRequested, requestedDrillState;
@@ -40,6 +50,7 @@ public sealed class SurvivalTutorial : MonoBehaviour
     }
     void Update()
     {
+        if(outline!=null)outline.enabled=false;
         if(!Local||finished) { if(canvasObject!=null)canvasObject.SetActive(false); return; }
         bool active=NightTransition.IsNightScene(gameObject.scene.name)&&player.PresentationReady&&!NightTransition.BlocksGameplay&&
             !PlayerSettingsUI.IsGameMenuOpen&&Time.timeScale>0&&player.IsMovementEnabled()&&(oxygen==null||!oxygen.IsDead());
@@ -58,8 +69,8 @@ public sealed class SurvivalTutorial : MonoBehaviour
     {
         origin=transform.position;lookOrigin=player.playerCamera!=null?player.playerCamera.rotation:transform.rotation;
         walked=looked=0;drillRequested=false;transition=Time.unscaledTime;baselineOxygen=oxygen!=null?oxygen.GetOxygenPercent():100;
-        tablet=GetComponent<BunkerTablet>();target=null;drill=null;
-        heading.text="TUTORIAL                                      "+(step+1)+" / "+Steps.Length;
+        tablet=GetComponent<BunkerTablet>();target=null;drill=null;completedAction=null;
+        heading.text="TUTORIAL";counter.text=(step+1).ToString("00")+" / "+Steps.Length.ToString("00");
         instruction.text=Steps[step].title;detail.text=Steps[step].detail;
         if(Steps[step].action==Action.Drill) {
             float nearest=float.MaxValue;
@@ -71,6 +82,22 @@ public sealed class SurvivalTutorial : MonoBehaviour
             if(drill==null)detail.text="No drill is available here. Press ENTER to continue.";
         }
         if(Steps[step].action==Action.Recharge&&tablet!=null)target=tablet.bunkerArrowWaypoint;
+        if(Steps[step].action==Action.Radar){radar=Nearest<RadarSystem>();if(radar!=null)target=radar.objectiveTransform!=null?radar.objectiveTransform:radar.transform;}
+        if(Steps[step].action==Action.Defense){defense=Nearest<DefenseSystem>();if(defense!=null)target=defense.objectiveTransform!=null?defense.objectiveTransform:defense.transform;}
+        if(Steps[step].action==Action.Broadcast){radio=Nearest<RadioBroadcastStation>();if(radio!=null)target=radio.transform;}
+        if((Steps[step].action==Action.Radar||Steps[step].action==Action.Defense||Steps[step].action==Action.Broadcast)&&target==null)
+            detail.text="This station is unavailable in this area. Press ENTER to continue.";
+        if(Steps[step].action==Action.Broadcast&&(NetworkManager.Singleton==null||!NetworkManager.Singleton.IsListening))
+            detail.text="Hold E here to broadcast your voice one way to the crew in multiplayer. Voice requires an online session; press ENTER to continue offline.";
+        outline.SetTarget(target);
+    }
+    T Nearest<T>() where T:Component {
+        T nearest=null;float distance=float.MaxValue;
+        foreach(var item in FindObjectsByType<T>(FindObjectsSortMode.None)){
+            if(item.gameObject.scene!=gameObject.scene)continue;
+            float d=(item.transform.position-transform.position).sqrMagnitude;
+            if(d<distance){distance=d;nearest=item;}
+        }return nearest;
     }
     bool Completed()
     {
@@ -88,6 +115,9 @@ public sealed class SurvivalTutorial : MonoBehaviour
                 if(drill==null)return false;
                 return drillRequested&&drill.Current.Enabled==requestedDrillState;
             case Action.Tablet:return tablet!=null&&tablet.IsEquipped;
+            case Action.Radar:return completedAction=="Radar";
+            case Action.Defense:return completedAction=="Defense";
+            case Action.Broadcast:return completedAction=="Broadcast";
             case Action.Surface:return oxygen!=null&&!oxygen.IsInBunker()&&oxygen.GetOxygenPercent()<99;
             case Action.Recharge:
                 if(target==null&&tablet!=null)target=tablet.bunkerArrowWaypoint;
@@ -105,22 +135,25 @@ public sealed class SurvivalTutorial : MonoBehaviour
         var canvas=canvasObject.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=200;
         var scaler=canvasObject.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scaler.referenceResolution=new Vector2(1920,1080);
         var panel=new GameObject("Tutorial card",typeof(RectTransform),typeof(Image),typeof(CanvasGroup));panel.transform.SetParent(canvasObject.transform,false);
-        var rect=panel.GetComponent<RectTransform>();rect.anchorMin=new Vector2(.23f,.80f);rect.anchorMax=new Vector2(.77f,.97f);rect.offsetMin=rect.offsetMax=Vector2.zero;
+        var rect=panel.GetComponent<RectTransform>();rect.anchorMin=rect.anchorMax=new Vector2(0,1);rect.pivot=new Vector2(0,1);rect.anchoredPosition=new Vector2(28,-120);rect.sizeDelta=new Vector2(540,220);
         panel.GetComponent<Image>().color=new Color(.018f,.024f,.023f,.94f);panel.GetComponent<Image>().raycastTarget=false;
         group=panel.GetComponent<CanvasGroup>();group.alpha=0;group.blocksRaycasts=false;group.interactable=false;
-        heading=Label(panel.transform,"",new Vector2(.035f,.78f),new Vector2(.965f,.95f),16,new Color(.63f,.65f,.62f));
-        instruction=Label(panel.transform,"",new Vector2(.035f,.49f),new Vector2(.965f,.77f),29,new Color(.95f,.92f,.84f));
-        detail=Label(panel.transform,"",new Vector2(.035f,.20f),new Vector2(.965f,.48f),18,new Color(.72f,.73f,.69f));
-        skip=Label(panel.transform,"ENTER: SKIP STEP  /  HOLD: SKIP ALL",new Vector2(.035f,.02f),new Vector2(.965f,.19f),13,new Color(.65f,.57f,.50f));
+        heading=Label(panel.transform,"",new Vector2(.045f,.81f),new Vector2(.7f,.94f),14,new Color(.76f,.32f,.20f));
+        counter=Label(panel.transform,"",new Vector2(.75f,.81f),new Vector2(.955f,.94f),14,new Color(.63f,.65f,.62f));counter.alignment=TextAlignmentOptions.Right;
+        instruction=Label(panel.transform,"",new Vector2(.045f,.53f),new Vector2(.955f,.78f),25,new Color(.95f,.92f,.84f));instruction.enableAutoSizing=true;instruction.fontSizeMin=19;instruction.fontSizeMax=25;
+        detail=Label(panel.transform,"",new Vector2(.045f,.19f),new Vector2(.955f,.51f),17,new Color(.72f,.73f,.69f));detail.enableAutoSizing=true;detail.fontSizeMin=14;detail.fontSizeMax=17;
+        skip=Label(panel.transform,"ENTER: SKIP STEP  /  HOLD: SKIP ALL",new Vector2(.045f,.04f),new Vector2(.955f,.15f),12,new Color(.65f,.57f,.50f));
         var rule=new GameObject("Mars red rule",typeof(RectTransform),typeof(Image));rule.transform.SetParent(panel.transform,false);
         var rr=rule.GetComponent<RectTransform>();rr.anchorMin=new Vector2(0,.985f);rr.anchorMax=Vector2.one;rr.offsetMin=rr.offsetMax=Vector2.zero;rule.GetComponent<Image>().color=new Color(.8f,.22f,.10f);rule.GetComponent<Image>().raycastTarget=false;
-        markerText=Label(canvasObject.transform,"",Vector2.zero,Vector2.zero,22,new Color(.95f,.29f,.13f));marker=markerText.rectTransform;marker.sizeDelta=new Vector2(360,85);markerText.alignment=TextAlignmentOptions.Center;
+        var arrow=new GameObject("Target direction arrow",typeof(RectTransform),typeof(TutorialDirectionArrow));arrow.transform.SetParent(canvasObject.transform,false);
+        marker=arrow.GetComponent<RectTransform>();marker.sizeDelta=new Vector2(28,42);arrow.GetComponent<TutorialDirectionArrow>().raycastTarget=false;
+        outline=gameObject.AddComponent<TutorialTargetOutline>();outline.enabled=false;
     }
     TMP_Text Label(Transform parent,string value,Vector2 min,Vector2 max,float size,Color color)
     {
         var go=new GameObject("Tutorial text",typeof(RectTransform),typeof(TextMeshProUGUI));go.transform.SetParent(parent,false);
         var text=go.GetComponent<TextMeshProUGUI>();text.rectTransform.anchorMin=min;text.rectTransform.anchorMax=max;text.rectTransform.offsetMin=text.rectTransform.offsetMax=Vector2.zero;
-        text.font=TMP_Settings.defaultFontAsset;text.text=value;text.fontSize=size;text.color=color;text.raycastTarget=false;return text;
+        text.font=TMP_Settings.defaultFontAsset;text.text=value;text.fontSize=size;text.color=color;text.raycastTarget=false;text.alignment=TextAlignmentOptions.TopLeft;text.overflowMode=TextOverflowModes.Ellipsis;return text;
     }
     void UpdateMarker()
     {
@@ -128,10 +161,14 @@ public sealed class SurvivalTutorial : MonoBehaviour
         var camera=player.playerCamera.GetComponent<Camera>();if(camera==null){marker.gameObject.SetActive(false);return;}
         Vector3 screen=camera.WorldToScreenPoint(target.position);
         bool offscreen=screen.z<=0||screen.x<80||screen.x>Screen.width-80||screen.y<70||screen.y>Screen.height-220;
-        if(screen.z<0){screen.x=Screen.width-screen.x;screen.y=Screen.height-screen.y;}
-        screen.x=Mathf.Clamp(screen.x,100,Screen.width-100);screen.y=Mathf.Clamp(screen.y,80,Screen.height*.76f);
-        marker.position=screen;marker.localScale=Vector3.one*(1+.04f*Mathf.Sin(Time.unscaledTime*4));
-        markerText.text=(offscreen?"FOLLOW MARKER":"[ + ]")+"\n"+(Steps[step].action==Action.Drill?"DRILL CONTROL":"BUNKER")+" / "+Vector3.Distance(transform.position,target.position).ToString("0")+" m";
+        Vector2 direction=(Vector2)screen-new Vector2(Screen.width*.5f,Screen.height*.5f);
+        if(screen.z<0)direction=-direction;
+        if(direction.sqrMagnitude<1)direction=Vector2.down;
+        if(offscreen){direction.Normalize();float radius=Mathf.Min(Screen.width,Screen.height)*.36f;screen=(Vector2)new Vector2(Screen.width*.5f,Screen.height*.5f)+direction*radius;}
+        else screen.y+=55;
+        marker.position=screen;marker.localScale=Vector3.one*(1+.06f*Mathf.Sin(Time.unscaledTime*4));
+        marker.localRotation=Quaternion.Euler(0,0,offscreen?Mathf.Atan2(direction.y,direction.x)*Mathf.Rad2Deg-90:180);
+        outline.SetTarget(target);outline.ViewCamera=camera;outline.enabled=true;
     }
     void OnDestroy(){if(canvasObject!=null)Destroy(canvasObject);}
 }

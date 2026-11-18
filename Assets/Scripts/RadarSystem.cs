@@ -280,6 +280,7 @@ public class RadarSystem : NetworkBehaviour
         }
 
         PerformRadarScanOffline();
+        SurvivalTutorial.Report("Radar");
         offlineUses=Mathf.Max(0,offlineUses-1);
         lastScanTime = Time.time;
     }
@@ -304,12 +305,14 @@ public class RadarSystem : NetworkBehaviour
         }
 
         PerformRadarScanServer();
+        TutorialScanClientRpc(new ClientRpcParams { Send=new ClientRpcSendParams { TargetClientIds=new[]{clientId} } });
         UsesRemainingNetwork.Value=Mathf.Max(0,UsesRemainingNetwork.Value-1);
         lastScanTime = GetCooldownClockTime();
         LastScanTimeNetwork.Value = lastScanTime;
         IsOnCooldownNetwork.Value = true;
     }
 
+    [ClientRpc] void TutorialScanClientRpc(ClientRpcParams rpc=default){SurvivalTutorial.Report("Radar");}
     bool CanClientScan(ulong clientId)
     {
         if (!IsNetworkSessionActive())

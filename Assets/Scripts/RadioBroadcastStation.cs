@@ -151,6 +151,7 @@ public class RadioBroadcastStation : MonoBehaviour
         if (Input.GetKey(InteractionKey))
         {
             StartBroadcasting();
+            if(voiceChatManager!=null&&voiceChatManager.IsRadioBroadcasting)SurvivalTutorial.Report("Broadcast");
             ShowPrompt(voiceChatManager != null && voiceChatManager.IsRadioBroadcasting ? "Broadcasting..." : "Connecting PA...");
         }
         else
