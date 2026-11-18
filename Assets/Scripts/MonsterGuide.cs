@@ -24,8 +24,9 @@ public sealed class MonsterGuide : MonoBehaviour
         new Entry("PA","PA SCREECHER","AUDIO EVENT / NO CREATURE MODEL","From Night 3 onward, PA interference can screech over the radio, heavily suppress other audio and voice, and attract the blind crawler toward the station.","Expect reduced awareness and interrupted communication. Be careful near the radio. The interference itself does not directly kill players.")
     };
     static readonly Color Ink=new Color(.95f,.92f,.84f),Muted=new Color(.54f,.59f,.58f),Red=new Color(.8f,.22f,.10f),Surface=new Color(.035f,.05f,.048f);
-    GameObject root,window;Button launch;TMP_FontAsset font,titleFont;RawImage portrait;TMP_Text title,kind,behavior,survival,imageNote,index;
+    GameObject root,window,portraitFrame;Button launch;TMP_FontAsset font,titleFont;RawImage portrait;TMP_Text title,kind,behavior,survival,imageNote,index,behaviorLabel,survivalLabel;
     readonly Button[] rows=new Button[Entries.Length];int selected;
+    readonly TMP_Text[] rowLabels=new TMP_Text[Entries.Length];
     RectTransform settingsRect,settingsLabelRect;
     Vector2 settingsSize,settingsPosition,labelMin,labelMax,labelOffsetMin,labelOffsetMax;
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -61,18 +62,18 @@ public sealed class MonsterGuide : MonoBehaviour
         var h=Text(window.transform,"MONSTER GUIDE",new Vector2(.055f,.82f),new Vector2(.70f,.91f),60,Ink);if(titleFont!=null)h.font=titleFont;
         Button(window.transform,"CLOSE  [ESC]",new Vector2(.79f,.88f),new Vector2(.945f,.94f),Close);
         Panel(window.transform,"Header rule",new Vector2(.055f,.80f),new Vector2(.945f,.802f),Muted);
-        for(int i=0;i<Entries.Length;i++){int entry=i;float top=.765f-i*.061f;rows[i]=Button(window.transform,Entries[i].name,new Vector2(.055f,top-.049f),new Vector2(.285f,top),()=>Select(entry));}
+        for(int i=0;i<Entries.Length;i++){int entry=i;float top=.765f-i*.061f;rows[i]=Button(window.transform,"???",new Vector2(.055f,top-.049f),new Vector2(.285f,top),()=>Select(entry));rowLabels[i]=rows[i].GetComponentInChildren<TMP_Text>();}
         Panel(window.transform,"Red divider",new Vector2(.305f,.15f),new Vector2(.307f,.765f),Red);
-        var frame=Panel(window.transform,"Model image",new Vector2(.33f,.30f),new Vector2(.61f,.765f),Surface);
-        var image=new GameObject("Model portrait",typeof(RectTransform),typeof(RawImage));image.transform.SetParent(frame.transform,false);Stretch(image,Vector2.zero,Vector2.one);
+        portraitFrame=Panel(window.transform,"Model image",new Vector2(.33f,.30f),new Vector2(.61f,.765f),Surface);
+        var image=new GameObject("Model portrait",typeof(RectTransform),typeof(RawImage));image.transform.SetParent(portraitFrame.transform,false);Stretch(image,Vector2.zero,Vector2.one);
         portrait=image.GetComponent<RawImage>();portrait.raycastTarget=false;
         var aspect=image.AddComponent<AspectRatioFitter>();aspect.aspectMode=AspectRatioFitter.AspectMode.FitInParent;aspect.aspectRatio=.8f;
         imageNote=Text(window.transform,"",new Vector2(.33f,.21f),new Vector2(.61f,.28f),14,Muted);imageNote.alignment=TextAlignmentOptions.Center;
         kind=Text(window.transform,"",new Vector2(.65f,.70f),new Vector2(.945f,.76f),14,Red);
         title=Text(window.transform,"",new Vector2(.65f,.60f),new Vector2(.945f,.70f),38,Ink);if(titleFont!=null)title.font=titleFont;
-        Text(window.transform,"BEHAVIOR",new Vector2(.65f,.55f),new Vector2(.945f,.59f),14,Muted);
+        behaviorLabel=Text(window.transform,"BEHAVIOR",new Vector2(.65f,.55f),new Vector2(.945f,.59f),14,Muted);
         behavior=Text(window.transform,"",new Vector2(.65f,.38f),new Vector2(.945f,.54f),21,Ink);
-        Text(window.transform,"SURVIVAL",new Vector2(.65f,.32f),new Vector2(.945f,.36f),14,Red);
+        survivalLabel=Text(window.transform,"SURVIVAL",new Vector2(.65f,.32f),new Vector2(.945f,.36f),14,Red);
         survival=Text(window.transform,"",new Vector2(.65f,.13f),new Vector2(.945f,.31f),21,Ink);
         Panel(window.transform,"Footer rule",new Vector2(.055f,.10f),new Vector2(.945f,.102f),Muted);
         index=Text(window.transform,"",new Vector2(.055f,.045f),new Vector2(.945f,.085f),14,Muted);
@@ -81,11 +82,25 @@ public sealed class MonsterGuide : MonoBehaviour
     public void Open(){window.SetActive(true);window.transform.SetAsLastSibling();Select(selected);}
     public void Close(){window.SetActive(false);}
     void Select(int value){
-        selected=value;var e=Entries[value];title.text=e.name;kind.text=e.kind;behavior.text=e.behavior;survival.text=e.survival;
-        var image=Resources.Load<Texture2D>("MonsterGuide/"+e.id);portrait.texture=image;portrait.gameObject.SetActive(image!=null);
-        imageNote.text=e.id=="Surveyor"?"LOCATOR CONTACT / NO VISIBLE MODEL":image!=null?"MODEL RECORD  /  "+e.name:(e.id=="Rush"||e.id=="PA"?"EVENT RECORD\nNO PHYSICAL CREATURE MODEL":"MODEL RECORD UNAVAILABLE");
-        index.text=(value+1).ToString("00")+" / "+Entries.Length+"     /     LEFT & RIGHT ARROWS TO BROWSE     /     KEEP YOUR CREW CLOSE";
-        for(int i=0;i<rows.Length;i++)rows[i].GetComponent<Image>().color=i==value?Red:Surface;
+        selected=value;
+        var entry=Entries[value];
+        bool seen=MonsterGuideDiscovery.HasSeen(entry.id);
+        title.text=seen?entry.name:"???";
+        kind.text=seen?entry.kind:"";
+        behavior.text=seen?entry.behavior:"";
+        survival.text=seen?entry.survival:"";
+        behaviorLabel.gameObject.SetActive(seen);
+        survivalLabel.gameObject.SetActive(seen);
+        var image=seen?Resources.Load<Texture2D>("MonsterGuide/"+entry.id):null;
+        portrait.texture=image;
+        portraitFrame.SetActive(image!=null);
+        bool illustrated=entry.id=="Whisper"||entry.id=="Burrow"||entry.id=="Yeller";
+        imageNote.text=image==null?"":illustrated?"FIELD ILLUSTRATION":"MODEL RECORD  /  "+entry.name;
+        index.text="LEFT & RIGHT ARROWS TO BROWSE";
+        for(int i=0;i<rows.Length;i++){
+            rowLabels[i].text=MonsterGuideDiscovery.HasSeen(Entries[i].id)?Entries[i].name:"???";
+            rows[i].GetComponent<Image>().color=i==value?Red:Surface;
+        }
     }
     static void Stretch(GameObject go,Vector2 min,Vector2 max){var r=go.GetComponent<RectTransform>();r.anchorMin=min;r.anchorMax=max;r.offsetMin=r.offsetMax=Vector2.zero;}
     GameObject Panel(Transform parent,string name,Vector2 min,Vector2 max,Color color){var go=new GameObject(name,typeof(RectTransform),typeof(Image));go.transform.SetParent(parent,false);Stretch(go,min,max);go.GetComponent<Image>().color=color;return go;}

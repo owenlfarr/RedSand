@@ -365,7 +365,7 @@ public class DefenseSystem : NetworkBehaviour
         GameObject[] monsters = GameObject.FindGameObjectsWithTag(monsterTag);
         if (monsters.Length == 0)
         {
-            DisplayDefenseResults("No threats detected.", isNetworkSession);
+            DisplayDefenseResults("No threats detected.");
             if (isNetworkSession) DefenseResultsClientRpc("No threats detected.");
             return;
         }
@@ -432,7 +432,7 @@ public class DefenseSystem : NetworkBehaviour
                 string.Join("\n", neutralizedNames) + "\nRelocating enemies...";
         }
 
-        DisplayDefenseResults(result, isNetworkSession);
+        DisplayDefenseResults(result);
 
         if (audioSource != null && activationSound != null)
         {
@@ -531,7 +531,7 @@ public class DefenseSystem : NetworkBehaviour
         return validRespawnPoints[randomIndex];
     }
 
-    void DisplayDefenseResults(string message, bool isNetworkSession)
+    void DisplayDefenseResults(string message)
     {
         if (defenseResultsText != null)
         {
@@ -542,7 +542,7 @@ public class DefenseSystem : NetworkBehaviour
 
         if (defensePanel != null)
         {
-            defensePanel.SetActive(true);
+            StationResultsDisplay.Show(defensePanel);
             CancelInvoke(nameof(HideDefenseResults));
             Invoke(nameof(HideDefenseResults), 5f);
         }
@@ -562,19 +562,7 @@ public class DefenseSystem : NetworkBehaviour
     [ClientRpc]
     private void DefenseResultsClientRpc(string message)
     {
-        if (defenseResultsText != null)
-        {
-            defenseResultsText.text = message;
-            defenseResultsText.enableWordWrapping = true;
-            defenseResultsText.overflowMode = TextOverflowModes.Overflow;
-        }
-
-        if (defensePanel != null)
-        {
-            defensePanel.SetActive(true);
-            CancelInvoke(nameof(HideDefenseResults));
-            Invoke(nameof(HideDefenseResults), 5f);
-        }
+        DisplayDefenseResults(message);
 
         if (audioSource != null && activationSound != null)
         {
@@ -584,10 +572,7 @@ public class DefenseSystem : NetworkBehaviour
 
     void HideDefenseResults()
     {
-        if (defensePanel != null)
-        {
-            defensePanel.SetActive(false);
-        }
+        StationResultsDisplay.Hide(defensePanel);
     }
 
     void PlayCooldownSound()

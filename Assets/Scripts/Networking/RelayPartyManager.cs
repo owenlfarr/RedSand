@@ -971,6 +971,7 @@ namespace Networking
                 UnlockCursorForMenu();
                 // The persistent manager's Start does not run again after a return
                 // to the menu; its old UI references belonged to the unloaded scene.
+                EnsureMenuEventSystem();
                 AutoBindMenuUI();
                 EnsureUsernameInputExists();
                 EnsureLeaveLobbyButtonExists();
@@ -1138,7 +1139,7 @@ namespace Networking
 
             if (backButton == null)
             {
-                backButton = FindButtonByNameContains("back");
+                backButton = FindButtonByExactName("Back");
             }
 
             if (leaveLobbyButton == null)
@@ -1149,8 +1150,7 @@ namespace Networking
 
             if (settingsButton == null)
             {
-                settingsButton = FindButtonByNameContains("settings")
-                    ?? FindButtonByNameContains("setting");
+                settingsButton = FindButtonByExactName("SettingsButton");
             }
 
             if (joinCodeInputField == null)
@@ -1424,13 +1424,15 @@ namespace Networking
                 return;
             }
 
-            Canvas canvas = FindObjectByNameContains<Canvas>("canvas");
+            Canvas canvas = settingsButton != null ? settingsButton.GetComponentInParent<Canvas>(true) : null;
             if (canvas == null)
             {
-                var canvases = GetAllSceneObjectsOfType<Canvas>();
-                if (canvases.Length > 0)
+                var menuScene = SceneManager.GetActiveScene();
+                foreach (var candidate in GetAllSceneObjectsOfType<Canvas>())
                 {
-                    canvas = canvases[0];
+                    if (candidate.gameObject.scene != menuScene) continue;
+                    canvas = candidate;
+                    if (candidate.name == "Canvas") break;
                 }
             }
 
@@ -1541,10 +1543,13 @@ namespace Networking
             }
         }
 
+        internal bool IsSettingsOpen => settingsPanel != null && settingsPanel.activeInHierarchy;
+
         public void OpenSettingsFromUI()
         {
             if (settingsPanel != null)
             {
+                settingsPanel.transform.SetAsLastSibling();
                 settingsPanel.SetActive(true);
             }
         }
@@ -1771,12 +1776,7 @@ namespace Networking
 
             if (settingsButton != null)
             {
-                settingsButton.gameObject.SetActive(!showOnlyLeave);
-            }
-
-            if (settingsPanel != null && showOnlyLeave)
-            {
-                settingsPanel.SetActive(false);
+                settingsButton.gameObject.SetActive(true);
             }
         }
 

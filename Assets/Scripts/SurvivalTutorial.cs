@@ -24,8 +24,16 @@ public sealed class SurvivalTutorial : MonoBehaviour
         new Step(Action.Surface,"STEP OUTSIDE THE BUNKER","Watch your oxygen gauge: your suit consumes oxygen on the surface."),
         new Step(Action.Recharge,"RETURN TO THE BUNKER TO RECHARGE","Follow the arrow back to shelter before oxygen runs out. Stay inside to refill; bunker power is required.")
     };
+    const string SeenKey = "RedSand.Tutorial.Seen";
     static int progress;
     static bool finished;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void InitializeSession()
+    {
+        progress = 0;
+        finished = PlayerPrefs.GetInt(SeenKey, 0) != 0;
+    }
     PlayerController player; OxygenSystem oxygen; BunkerTablet tablet;
     CanvasGroup group; GameObject canvasObject; RectTransform marker;
     Texture2D arrowTexture;Sprite arrowSprite;
@@ -56,7 +64,18 @@ public sealed class SurvivalTutorial : MonoBehaviour
         bool active=NightTransition.IsNightScene(gameObject.scene.name)&&player.PresentationReady&&!NightTransition.BlocksGameplay&&
             !PlayerSettingsUI.IsGameMenuOpen&&Time.timeScale>0&&player.IsMovementEnabled()&&(oxygen==null||!oxygen.IsDead());
         if(!active) { if(canvasObject!=null)canvasObject.SetActive(false);enterDown=false;enterHeld=0;return; }
-        if(!initialized) { Build();initialized=true;step=Mathf.Clamp(progress,0,Steps.Length-1);BeginStep(); }
+        if (!initialized)
+        {
+            Build();
+            initialized = true;
+            step = Mathf.Clamp(progress, 0, Steps.Length - 1);
+            BeginStep();
+            if (!PlayerPrefs.HasKey(SeenKey))
+            {
+                PlayerPrefs.SetInt(SeenKey, 1);
+                PlayerPrefs.Save();
+            }
+        }
         canvasObject.SetActive(true);
         bool held=Input.GetKey(KeyCode.Return)||Input.GetKey(KeyCode.KeypadEnter);
         if(held) { enterDown=true;enterHeld+=Time.unscaledDeltaTime;skip.text="HOLD ENTER TO END TUTORIAL";if(enterHeld>=1.2f){Finish();return;} }

@@ -65,7 +65,7 @@ namespace Networking
             canvasObject.SetActive(menu);
             var network = NetworkManager.Singleton;
             bool connected = network != null && network.IsListening;
-            browseButtonObject.SetActive(menu && !connected);
+            browseButtonObject.SetActive(menu && !connected && !owner.IsSettingsOpen);
             browseButtonObject.GetComponent<Button>().interactable = !owner.PartyBusy;
             bool host = connected && network.IsHost && !owner.MatchStarted && menu;
             hostStatusObject.SetActive(host);

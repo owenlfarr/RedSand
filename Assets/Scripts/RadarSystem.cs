@@ -471,7 +471,7 @@ public class RadarSystem : NetworkBehaviour
 
         if (radarPanel != null)
         {
-            radarPanel.SetActive(true);
+            StationResultsDisplay.Show(radarPanel);
             CancelInvoke(nameof(HideRadarResults));
             Invoke(nameof(HideRadarResults), 5f);
         }
@@ -501,10 +501,7 @@ public class RadarSystem : NetworkBehaviour
 
     void HideRadarResults()
     {
-        if (radarPanel != null)
-        {
-            radarPanel.SetActive(false);
-        }
+        StationResultsDisplay.Hide(radarPanel);
     }
 
     bool IsOnCooldown()

@@ -21,69 +21,74 @@ public sealed class MonsterGuidePortraits : IPreprocessBuildWithReport
     public static void Rebuild(){Generate(true);}
     static void Generate(bool force){
         Directory.CreateDirectory(Folder);
-        string[] ids={"Predator","Surveyor","Eye","Watcher","Crawler","Whisper","Burrow","Yeller"};
-        string[] prefabs={null,null,"EyeMonster","PowerStationWatcher","BlindLungeMonster","WhisperMonster","BurrowMonster","Yeller"};
+        // Placeholder creatures use guide illustrations stored alongside the renders.
+        string[] ids={"Predator","Eye","Watcher","Crawler"};
+        string[] prefabs={null,"EyeMonster","PowerStationWatcher","BlindLungeMonster"};
         Scene preview=default;
         try{
             for(int i=0;i<ids.Length;i++){
                 string path=Folder+"/"+ids[i]+".png";if(!force&&File.Exists(path))continue;
                 GameObject source;
-                if(i<2){
+                if(i==0){
                     if(!preview.IsValid())preview=EditorSceneManager.OpenPreviewScene("Assets/Scenes/Night 1.unity");
                     source=null;
                     foreach(var root in preview.GetRootGameObjects()){
-                        Component component=i==0?(Component)root.GetComponentInChildren<ZombieAI>(true):root.GetComponentInChildren<SurveyorMonster>(true);
+                        var component=root.GetComponentInChildren<ZombieAI>(true);
                         if(component!=null){source=component.gameObject;break;}
                     }
                 }else source=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/"+prefabs[i]+".prefab");
                 if(source==null)throw new InvalidOperationException("Missing monster model: "+ids[i]);
-                if(source.GetComponentsInChildren<Renderer>(true).Length==0){
-                    // The Surveyor is an invisible Locator contact, not a rendered creature.
-                    var surveyor=source.GetComponent<SurveyorMonster>();
-                    if(surveyor!=null&&surveyor.surveyorJumpscareImage!=null)CopyImage(surveyor.surveyorJumpscareImage,path);
-                    continue;
-                }
-                Render(source,path);
+                Render(source,ids[i],path);
             }
         }finally{if(preview.IsValid())EditorSceneManager.ClosePreviewScene(preview);}
         AssetDatabase.Refresh();
     }
-    static void CopyImage(Texture image,string path){
-        var previous=RenderTexture.active;var rt=RenderTexture.GetTemporary(640,800,0);
-        Texture2D copy=null;try{Graphics.Blit(image,rt);RenderTexture.active=rt;copy=new Texture2D(640,800,TextureFormat.RGB24,false);copy.ReadPixels(new Rect(0,0,640,800),0,0);copy.Apply();File.WriteAllBytes(path,copy.EncodeToPNG());}
-        finally{RenderTexture.active=previous;RenderTexture.ReleaseTemporary(rt);if(copy!=null)UnityEngine.Object.DestroyImmediate(copy);}
-        AssetDatabase.ImportAsset(path);
-    }
-    static void Render(GameObject source,string path){
+    static void Render(GameObject source,string id,string path){
         var utility=new PreviewRenderUtility();var model=new GameObject("Portrait geometry");
+        var poseRoot=new GameObject("Portrait pose source");poseRoot.SetActive(false);
         var baked=new System.Collections.Generic.List<Mesh>();
         try{
-            // Copy geometry only. Never instantiate an enemy brain, audio, collider, or network object.
-            foreach(var renderer in source.GetComponentsInChildren<Renderer>(true)){
+            utility.AddSingleGO(poseRoot);
+            var posed=UnityEngine.Object.Instantiate(source,poseRoot.transform,false);
+            foreach(var animator in posed.GetComponentsInChildren<Animator>(true)){
+                var controller=animator.runtimeAnimatorController;
+                if(controller==null)continue;
+                AnimationClip clip=Array.Find(controller.animationClips,c=>c.name.IndexOf("lunge",StringComparison.OrdinalIgnoreCase)>=0)
+                    ?? Array.Find(controller.animationClips,c=>c.name.IndexOf("attack",StringComparison.OrdinalIgnoreCase)>=0)
+                    ?? Array.Find(controller.animationClips,c=>c.name.IndexOf("run",StringComparison.OrdinalIgnoreCase)>=0);
+                if(clip!=null)clip.SampleAnimation(animator.gameObject,clip.length*.36f);
+            }
+            foreach(var renderer in posed.GetComponentsInChildren<Renderer>(true)){
+                if(!renderer.enabled || renderer.forceRenderingOff)continue;
                 Mesh mesh=null;
                 if(renderer is SkinnedMeshRenderer skin){mesh=new Mesh();skin.BakeMesh(mesh);baked.Add(mesh);}
                 else if(renderer is MeshRenderer){var filter=renderer.GetComponent<MeshFilter>();if(filter!=null)mesh=filter.sharedMesh;}
                 if(mesh==null)continue;
                 var part=new GameObject(renderer.name,typeof(MeshFilter),typeof(MeshRenderer));part.transform.SetParent(model.transform,false);
-                part.transform.position=source.transform.InverseTransformPoint(renderer.transform.position);
-                part.transform.rotation=Quaternion.Inverse(source.transform.rotation)*renderer.transform.rotation;
-                part.transform.localScale=renderer.transform.lossyScale/source.transform.lossyScale.x;
+                part.transform.position=posed.transform.InverseTransformPoint(renderer.transform.position);
+                part.transform.rotation=Quaternion.Inverse(posed.transform.rotation)*renderer.transform.rotation;
+                part.transform.localScale=renderer.transform.lossyScale/posed.transform.lossyScale.x;
                 part.GetComponent<MeshFilter>().sharedMesh=mesh;part.GetComponent<MeshRenderer>().sharedMaterials=renderer.sharedMaterials;
             }
             var meshes=model.GetComponentsInChildren<Renderer>();if(meshes.Length==0)throw new InvalidOperationException("No preview geometry on "+source.name);
             Bounds bounds=meshes[0].bounds;foreach(var renderer in meshes)bounds.Encapsulate(renderer.bounds);
-            utility.AddSingleGO(model);utility.cameraFieldOfView=32;
-            utility.camera.backgroundColor=new Color(.025f,.037f,.035f);utility.camera.clearFlags=CameraClearFlags.SolidColor;
-            float radius=Mathf.Max(bounds.extents.magnitude,.25f);float distance=radius/Mathf.Sin(16*Mathf.Deg2Rad)*1.15f;
-            utility.camera.transform.position=bounds.center+new Vector3(.22f,.08f,1).normalized*distance;
-            utility.camera.transform.LookAt(bounds.center);utility.camera.nearClipPlane=.01f;utility.camera.farClipPlane=distance+radius*4;
-            utility.lights[0].intensity=1.4f;utility.lights[0].transform.rotation=Quaternion.Euler(35,25,0);
-            utility.lights[1].intensity=1;utility.lights[1].color=new Color(1,.35f,.16f);utility.lights[1].transform.rotation=Quaternion.Euler(320,220,0);
-            utility.ambientColor=new Color(.3f,.3f,.3f);
-            utility.BeginStaticPreview(new Rect(0,0,640,800));utility.camera.Render();var image=utility.EndStaticPreview();
+            utility.AddSingleGO(model);utility.cameraFieldOfView=36;
+            utility.camera.backgroundColor=new Color(.019f,.009f,.013f);utility.camera.clearFlags=CameraClearFlags.SolidColor;
+            bool low=id=="Crawler";
+            float side=id=="Watcher"?-.42f:.43f;
+            Vector3 focus=bounds.center+Vector3.up*bounds.extents.y*(low?.04f:.22f);
+            float extent=Mathf.Max(bounds.extents.y,bounds.extents.x/.8f,bounds.extents.z*.72f,.05f);
+            float distance=extent/Mathf.Tan(18*Mathf.Deg2Rad)*1.14f;
+            utility.camera.transform.position=focus+new Vector3(side,low?.20f:-.17f,1).normalized*distance;
+            utility.camera.transform.LookAt(focus);utility.camera.transform.Rotate(0,0,side*14);
+            utility.camera.nearClipPlane=Mathf.Max(.001f,distance*.02f);utility.camera.farClipPlane=distance+extent*8;
+            utility.lights[0].intensity=1.65f;utility.lights[0].color=new Color(.67f,.79f,1);utility.lights[0].transform.rotation=Quaternion.Euler(42,-37,0);
+            utility.lights[1].intensity=2.1f;utility.lights[1].color=new Color(1,.20f,.075f);utility.lights[1].transform.rotation=Quaternion.Euler(325,150,0);
+            utility.ambientColor=new Color(.17f,.17f,.21f);
+            utility.BeginStaticPreview(new Rect(0,0,800,1000));utility.camera.Render();var image=utility.EndStaticPreview();
             File.WriteAllBytes(path,image.EncodeToPNG());UnityEngine.Object.DestroyImmediate(image);
             AssetDatabase.ImportAsset(path);var importer=(TextureImporter)AssetImporter.GetAtPath(path);importer.textureType=TextureImporterType.Default;importer.mipmapEnabled=false;importer.textureCompression=TextureImporterCompression.Uncompressed;importer.SaveAndReimport();
-        }finally{utility.Cleanup();if(model!=null)UnityEngine.Object.DestroyImmediate(model);foreach(var mesh in baked)UnityEngine.Object.DestroyImmediate(mesh);}
+        }finally{utility.Cleanup();if(model!=null)UnityEngine.Object.DestroyImmediate(model);if(poseRoot!=null)UnityEngine.Object.DestroyImmediate(poseRoot);foreach(var mesh in baked)UnityEngine.Object.DestroyImmediate(mesh);}
     }
 }
 #endif

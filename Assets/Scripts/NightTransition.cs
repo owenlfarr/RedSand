@@ -157,7 +157,9 @@ public sealed class NightTransition : MonoBehaviour
             // A direct/offline Play also gets the correct night number.
             if(string.IsNullOrEmpty(expected)){expected=scene.name;BeginReveal(scene.name);}
         }else if(scene.name=="MainMenu"){
-            if(busy||FullyBlack)BeginReveal(scene.name);else CancelLocal();
+            bool needsReveal=busy||FullyBlack;
+            CancelLocal();
+            if(needsReveal)BeginReveal(scene.name);
         }
     }
     void SetBlack(float alpha){curtain.color=new Color(0,0,0,alpha);curtain.raycastTarget=alpha>0||busy;}
