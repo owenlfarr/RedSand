@@ -31,9 +31,10 @@ Shader "Hidden/RedSand/OpaqueDistanceFog"
                 // Include the sky so fogged mountains cannot silhouette against it.
                 float amount = smoothstep(_FogStart, _FogEnd, distanceFromCamera);
                 float4 source = tex2D(_MainTex, input.uv);
-                // Both auxiliary textures follow camera/depth orientation. The
-                // source color can be flipped independently when MSAA resolves.
-                float4 meteor = tex2D(_MeteorTex, depthUV);
+                // This is an independently rendered color mask, not the camera's
+                // depth texture. Only depthUV follows the source's flip flag.
+                // Flipping the mask with depthUV mirrors it away from the meteor.
+                float4 meteor = tex2D(_MeteorTex, input.uv);
                 // Source color already contains antialiased silhouette coverage.
                 // Applying fractional coverage again would erode the edge twice.
                 float meteorVisible = step(.001,meteor.r);

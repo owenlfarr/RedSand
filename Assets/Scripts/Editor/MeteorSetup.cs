@@ -33,22 +33,39 @@ public static class MeteorSetup
         var scene=EditorSceneManager.NewPreviewScene();var previous=RenderTexture.active;
         var target=new RenderTexture(128,128,24,RenderTextureFormat.ARGBHalf);var pixels=new Texture2D(128,128,TextureFormat.RGB24,false);
         var resolved=new RenderTexture(128,128,0,RenderTextureFormat.ARGBHalf);
-        bool useFog=false;OpaqueDistanceFog fog=null;
+        bool useFog=false,forceFlip=false;OpaqueDistanceFog fog=null;
         var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
         // Edit-mode Camera.Render does not run ordinary MonoBehaviour image effects.
         // Invoke the real post-process explicitly, rather than testing two raw images.
-        System.Func<Camera,Color[]> capture=camera=>{camera.Render();if(useFog)typeof(OpaqueDistanceFog).GetMethod("OnRenderImage",flags).Invoke(fog,new object[]{target,resolved});else Graphics.Blit(target,resolved);RenderTexture.active=resolved;pixels.ReadPixels(new Rect(0,0,128,128),0,0);pixels.Apply();return pixels.GetPixels();};
+        System.Func<Camera,Color[]> capture=camera=>{
+            camera.Render();if(useFog){
+                typeof(OpaqueDistanceFog).GetMethod("OnRenderImage",flags).Invoke(fog,new object[]{target,resolved});
+                if(forceFlip){
+                    var effect=(Material)typeof(OpaqueDistanceFog).GetField("material",flags).GetValue(fog);
+                    // Exercise Unity's negative source-texel orientation flag explicitly.
+                    // Preserve the already generated mask while drawing the final pass.
+                    effect.SetTexture("_MainTex",target);effect.SetVector("_MainTex_TexelSize",new Vector4(1f/128,-1f/128,128,128));
+                    RenderTexture.active=resolved;GL.PushMatrix();GL.LoadOrtho();effect.SetPass(0);GL.Begin(GL.QUADS);
+                    GL.TexCoord2(0,0);GL.Vertex3(0,0,0);GL.TexCoord2(1,0);GL.Vertex3(1,0,0);GL.TexCoord2(1,1);GL.Vertex3(1,1,0);GL.TexCoord2(0,1);GL.Vertex3(0,1,0);GL.End();GL.PopMatrix();
+                }
+            }else Graphics.Blit(target,resolved);
+            RenderTexture.active=resolved;pixels.ReadPixels(new Rect(0,0,128,128),0,0);pixels.Apply();return pixels.GetPixels();
+        };
         try{
             var meteor=(GameObject)PrefabUtility.InstantiatePrefab(prefab,scene);meteor.transform.position=new Vector3(0,0,120);meteor.transform.localScale=Vector3.one*16;
             foreach(var t in meteor.GetComponentsInChildren<Transform>())t.gameObject.layer=31;
             var eye=new GameObject("Meteor validation camera",typeof(Camera));UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(eye,scene);
+            var parent=new GameObject("Scaled astronaut camera parent");UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(parent,scene);eye.transform.SetParent(parent.transform,false);
             var camera=eye.GetComponent<Camera>();camera.scene=scene;camera.enabled=false;camera.cullingMask=1<<31;camera.farClipPlane=300;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;camera.targetTexture=target;camera.allowHDR=true;
             fog=eye.AddComponent<OpaqueDistanceFog>();fog.enabled=false;typeof(OpaqueDistanceFog).GetMethod("OnEnable",flags).Invoke(fog,null);
             var partial=GameObject.CreatePrimitive(PrimitiveType.Cube);UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(partial,scene);partial.layer=31;partial.transform.position=new Vector3(0,12,105);partial.transform.localScale=new Vector3(40,24,2);
             var black=new Material(Shader.Find("Unlit/Color"));black.color=Color.black;partial.GetComponent<Renderer>().sharedMaterial=black;
-            for(int sample=0;sample<8;sample++){
+            for(int sample=0;sample<24;sample++){
+                forceFlip=sample>=16;
+                parent.transform.localScale=sample>=8?new Vector3(1.4f,.65f,1.2f):Vector3.one;
+                parent.transform.rotation=sample>=8?Quaternion.Euler(10,35,0):Quaternion.identity;
                 int angle=sample%2;partial.SetActive(sample%4>=2);
-                int aa=sample>=4?4:1;if(target.antiAliasing!=aa){target.Release();target.antiAliasing=aa;target.Create();}camera.allowMSAA=aa>1;
+                int aa=sample%8>=4?4:1;if(target.antiAliasing!=aa){target.Release();target.antiAliasing=aa;target.Create();}camera.allowMSAA=aa>1;
                 camera.transform.position=new Vector3(angle*11,angle*4,-angle*6);camera.transform.LookAt(new Vector3(20,-18,120));
                 useFog=false;var reference=capture(camera);
                 useFog=true;var result=capture(camera);
@@ -65,7 +82,7 @@ public static class MeteorSetup
             var wall=GameObject.CreatePrimitive(PrimitiveType.Cube);UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(wall,scene);wall.layer=31;wall.transform.position=new Vector3(0,0,80);wall.transform.localScale=new Vector3(40,40,2);
             capture(camera);Color blocked=pixels.GetPixel(64,64);
             if(blocked.maxColorComponent>.12f)throw new System.InvalidOperationException("Meteor occlusion failed: "+blocked);
-            Debug.Log("[Meteor] PASS: eight silhouette checks (two camera poses, partial obstruction, MSAA off/on) and full occlusion.");
+            Debug.Log("[Meteor] PASS: 24 silhouette checks (camera poses, scaled/rotated parents, partial obstruction, MSAA and source orientation) and full occlusion.");
         }finally{if(fog!=null)typeof(OpaqueDistanceFog).GetMethod("OnDisable",flags).Invoke(fog,null);RenderTexture.active=previous;EditorSceneManager.ClosePreviewScene(scene);UnityEngine.Object.DestroyImmediate(target);UnityEngine.Object.DestroyImmediate(resolved);UnityEngine.Object.DestroyImmediate(pixels);}
     }
 }
