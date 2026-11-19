@@ -25,9 +25,12 @@ namespace Networking
 
         [Header("Scene")]
         [SerializeField] private string multiplayerSceneName = "Night1_MultiplayerTest";
-        [Tooltip("Playtesting: always start at Night 1 and progress through the campaign in order")]
-        [SerializeField] private bool sequentialPlaytest = true;
-        public string SelectedStartingScene => sequentialPlaytest ? "Night1_MultiplayerTest" : NightStartUnlock.StartingScene;
+        [SerializeField, Range(0, 5), Tooltip("Editor-only starting night. Set to 0 to use the normal lobby choice.")]
+        private int editorPlaytestStartingNight;
+        private bool IsEditorPlaytest => Application.isEditor && editorPlaytestStartingNight > 0;
+        public string SelectedStartingScene => IsEditorPlaytest
+            ? (editorPlaytestStartingNight == 1 ? "Night1_MultiplayerTest" : $"Night {editorPlaytestStartingNight}")
+            : NightStartUnlock.StartingScene;
         [SerializeField] private int maxConnections = 4;
         [SerializeField] private string relayConnectionType = "dtls";
 
@@ -1207,6 +1210,10 @@ namespace Networking
 
         private void WireMenuUI()
         {
+            var menuScene = SceneManager.GetActiveScene();
+            foreach (var button in GetAllSceneObjectsOfType<Button>())
+                if (button.gameObject.scene == menuScene) MenuButtonFeedback.Apply(button);
+
             if (createLobbyButton != null)
             {
                 createLobbyButton.onClick.RemoveListener(CreateLobbyFromUI);
@@ -1580,13 +1587,13 @@ namespace Networking
             if(startingNightButton==null){
                 var canvas=startGameButton.GetComponentInParent<Canvas>();if(canvas==null)return;
                 startingNightButton=CreateMenuButton(canvas.transform,"StartingNightChoice","Starting night: 1",new Vector2(0,1),new Vector2(320,42),new Vector2(180,-135),TextAlignmentOptions.Center);
-                startingNightButton.onClick.AddListener(()=>{NightStartUnlock.SelectNightTwo(!NightStartUnlock.StartOnNightTwo);UpdateStartingNightChoice();});
+                startingNightButton.onClick.AddListener(()=>{NightStartUnlock.Cycle();UpdateStartingNightChoice();});
             }
             bool show=HasActiveHostParty && !matchStarted;
             startingNightButton.gameObject.SetActive(show);
-            startingNightButton.interactable=!sequentialPlaytest && NightStartUnlock.IsUnlocked && !isBusy;
+            startingNightButton.interactable=!IsEditorPlaytest && NightStartUnlock.IsUnlocked && !isBusy;
             var label=startingNightButton.GetComponentInChildren<TMP_Text>();
-            if(label!=null)label.text=sequentialPlaytest?"Starting night: 1":NightStartUnlock.IsUnlocked?(NightStartUnlock.StartOnNightTwo?"Starting night: 2 (change)":"Starting night: 1 (change)"):"Night 2 start: locked";
+            if(label!=null)label.text=IsEditorPlaytest?$"Playtest: Night {editorPlaytestStartingNight}":NightStartUnlock.IsUnlocked?$"Starting night: {NightStartUnlock.SelectedNight}  [change]":"Night 1  /  Clear Night 4";
         }
 
         private static Button CreateMenuButton(Transform parent, string name, string labelText, Vector2 anchor, Vector2 size, Vector2 position, TextAlignmentOptions alignment)
@@ -1599,6 +1606,7 @@ namespace Networking
             background.color = new Color(0.055f, 0.095f, 0.1f, 0.95f);
 
             Button button = buttonObject.AddComponent<Button>();
+            MenuButtonFeedback.Apply(button);
             button.targetGraphic = background;
 
             TextMeshProUGUI label = CreateMenuText(buttonObject.transform, "Text", labelText, 22f, Color.white, alignment);
@@ -1815,6 +1823,7 @@ namespace Networking
                 player2Visual.transform.localPosition = Vector3.Lerp(first, last, 1f / 3f);
                 player3Visual.transform.localPosition = Vector3.Lerp(first, last, 2f / 3f);
                 player4Visual.transform.localPosition = last;
+                player4Visual.transform.localRotation = player1Visual.transform.localRotation * Quaternion.Euler(0f, -18f, -19f);
                 player4NameText = player4Visual.GetComponentInChildren<TextMeshPro>(true);
                 if (player4NameText != null) player4NameText.name = "Player4NameTag";
                 InitializeAstronautFloatSlots(true);
@@ -2005,11 +2014,10 @@ namespace Networking
 
                 astronautFloatInitialized[i] = true;
 
-                if (visual.GetComponent<MenuAstronautIdle>() == null)
-                {
-                    MenuAstronautIdle idle = visual.AddComponent<MenuAstronautIdle>();
-                    idle.PhaseOffset = i * 0.73f;
-                }
+                if (!visual.TryGetComponent<MenuAstronautIdle>(out var idle))
+                    idle = visual.AddComponent<MenuAstronautIdle>();
+                idle.PhaseOffset = i * 0.73f;
+                idle.UseWavePose = i == 3;
             }
         }
 

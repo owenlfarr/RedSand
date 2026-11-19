@@ -381,7 +381,10 @@ public class RadarSystem : NetworkBehaviour
             }
 
             ZombieAI zombieAI = monster.GetComponent<ZombieAI>();
-            if (zombieAI != null && zombieAI.IsNetworkSessionActive() && zombieAI.IsNeutralized())
+            bool disabledZombie = zombieAI != null && zombieAI.IsNetworkSessionActive() && zombieAI.IsNeutralized();
+            bool dormantStalker = monster.TryGetComponent<SandStalker>(out var stalker) &&
+                stalker.CurrentPhase == SandStalker.Phase.Dormant;
+            if (disabledZombie || dormantStalker)
             {
                 monsterDistances.Add(new MonsterDistanceInfo
                 {

@@ -24,15 +24,9 @@ using Networking;
    Check(NetworkLevelProgression.ShouldResetCampaign(true,true,false),"return to menu resets run");
    Check(!PAScreecher.SupportsNight("Night 1")&&!PAScreecher.SupportsNight("Night 2"),"earlier nights excluded");
    Check(PAScreecher.SupportsNight("Night 3")&&PAScreecher.SupportsNight("Night 12"),"later nights included");
-   var run=new ContinuousNightRun();run.Begin("Night1_MultiplayerTest");
-   Check(!run.Arrive("Night1_MultiplayerTest","Night 2",true),"Night 2 does not unlock");
-   Check(run.Arrive("Night 2","Night 3",true),"continuous surviving host earns unlock");
-   Check(!run.Arrive("Night 2","Night 3",true),"cannot grant twice");
-   run.Begin("Night 2");Check(!run.Arrive("Night 2","Night 3",true),"starting Night 2 cannot earn initial unlock");
-   run.Begin("Night 1");run.Arrive("Night 1","Night 2",true);run.Reset();Check(!run.Arrive("Night 2","Night 3",true),"restart/disconnect invalidates run");
-   run.Begin("Night 1");run.Arrive("Night 1","Night 2",true);Check(!run.Arrive("Night 2","Night 3",false),"dead host cannot earn unlock");
-   foreach(string later in new[]{"Night 4","Night 5","Night 6"}){run.Begin("Night 1");run.Arrive("Night 1","Night 2",true);Check(!run.Arrive("Night 2",later,true),"later nights never grant a higher starting night");}
-   Check(NightStartUnlock.StartingScene=="Night 2"||NightStartUnlock.StartingScene=="Night1_MultiplayerTest","start selector only permits nights one and two");
+   foreach(int night in new[]{1,2,3,4,5})
+       Check(NightStartUnlock.UnlocksOnClear("Night "+night)==(night==4),"only clearing Night 4 grants the unlock");
+   Check(NightStartUnlock.SelectedNight>=1&&NightStartUnlock.SelectedNight<=3,"start selector only permits Nights 1–3");
    test=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Additive);test.name="Night 99";SceneManager.SetActiveScene(test);
    var go=new GameObject("PA verification");var clock=go.AddComponent<NightTimeManager>();clock.enabled=false;
    var pa=go.AddComponent<PAScreecher>();Call(pa,"Awake");pa.eventChance=0;

@@ -40,14 +40,32 @@ public static class BunkerTabletChecks
             Check(scenePlayers.Any(p=>p.playerCamera!=null),name+": authored player camera available");
             SceneManager.SetActiveScene(level); Call(tablet,"ResolveWaypoint");
             Check(tablet.bunkerArrowWaypoint!=null && tablet.bunkerArrowWaypoint.gameObject.scene==level,name+": resolve target when player belongs to another scene");
+            Set(tablet,"readyAt",Time.time-1f);
+            Check((bool)Call(tablet,"TryScan")&&Get<bool>(tablet,"hasMapBounds"),name+": locator uses this night's terrain bounds");
             if(name=="Night1_MultiplayerTest")Check(tablet.bunkerArrowWaypoint.name=="Bunker Arrow Waypoint","prefer authored entrance waypoint");
             EditorSceneManager.CloseScene(level,true);
         }
         SceneManager.SetActiveScene(actors);
+        var terrainData=new TerrainData { heightmapResolution=33, size=new Vector3(4000,50,2000) };
+        var terrain=Terrain.CreateTerrainGameObject(terrainData);
+        var mapOrigin=new Vector3(-250,-10,300);
+        terrain.transform.position=mapOrigin;
         var waypoint=new GameObject("Bunker Arrow Waypoint");tablet.bunkerArrowWaypoint=waypoint.transform;
         Set(tablet,"readyAt",Time.time-1f);Check((bool)Call(tablet,"TryScan"),"scan starts");
         Check(Mathf.Abs(Get<float>(tablet,"scanEnds")-Time.time-3)<.01f,"scan lasts three seconds");
         Check(!(bool)Call(tablet,"TryScan"),"cooldown blocks repeated scan");
+        var coordinates=Get<TextMeshProUGUI>(tablet,"coordinates");
+        foreach(var sample in new[]{
+            (mapOrigin,"X 0   Y 0"),
+            (mapOrigin+new Vector3(1000,999,1500),"X 2500   Y 7500"),
+            (mapOrigin+new Vector3(4000,0,2000),"X 10000   Y 10000"),
+            (mapOrigin+new Vector3(-100,0,2100),"X 0   Y 10000")})
+        {
+            actor.transform.position=sample.Item1;
+            Call(tablet,"UpdateSignal");
+            Check(coordinates.gameObject.activeSelf&&coordinates.text==sample.Item2,"live terrain coordinate "+sample.Item2);
+        }
+        actor.transform.position=mapOrigin+new Vector3(2000,15,1000);
         foreach(float angle in new[]{0f,90f,180f,270f})
         {
             player.playerCamera.rotation=Quaternion.Euler(0,0,0);
@@ -58,7 +76,7 @@ public static class BunkerTabletChecks
         player.playerCamera.rotation=Quaternion.Euler(0,90,0);Call(tablet,"UpdateSignal");
         Check(Mathf.Abs(Mathf.DeltaAngle(arrow.localEulerAngles.z,180))<.01f,"bearing responds to camera turn");
         Set(tablet,"scanEnds",Time.time-1f);Call(tablet,"UpdateSignal");
-        Check(!arrow.gameObject.activeSelf && Get<TextMeshProUGUI>(tablet,"status").text.StartsWith("RECHARGING"),"scan expires into cooldown");
+        Check(!arrow.gameObject.activeSelf && !coordinates.gameObject.activeSelf && Get<TextMeshProUGUI>(tablet,"status").text.StartsWith("RECHARGING"),"scan and coordinates expire into cooldown");
         Set(tablet,"readyAt",Time.time-1f);Call(tablet,"UpdateSignal");
         Check(Get<TextMeshProUGUI>(tablet,"status").text=="LEFT CLICK TO SCAN","scan becomes ready again");
         // Render the actual scaled-prefab camera view for visual verification.
@@ -68,7 +86,7 @@ public static class BunkerTabletChecks
         var camera=player.playerCamera.GetComponent<Camera>();camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.12f,.12f,.14f);
         var rt=new RenderTexture(1280,720,24);camera.targetTexture=rt;Canvas.ForceUpdateCanvases();camera.Render();
         var previous=RenderTexture.active;RenderTexture.active=rt;var image=new Texture2D(1280,720,TextureFormat.RGB24,false);image.ReadPixels(new Rect(0,0,1280,720),0,0);image.Apply();File.WriteAllBytes("Logs/BunkerTabletFixed.png",image.EncodeToPNG());RenderTexture.active=previous;camera.targetTexture=null;
-        File.WriteAllText("Logs/BunkerTabletChecks.txt","PASS "+checks+" assertions: square physical/UI layout, all-night target lookup across scene boundaries, scan/cooldown and cardinal/camera-relative bearings.");
+        File.WriteAllText("Logs/BunkerTabletChecks.txt","PASS "+checks+" assertions: square layout, all-night waypoint and terrain lookup, scan/cooldown, live map coordinates and camera-relative bearings.");
     }
 }
 #endif

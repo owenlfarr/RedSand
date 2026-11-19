@@ -6,6 +6,7 @@ using TMPro;
 
 public class BunkerTablet : MonoBehaviour
 {
+    const int MapGridSize = 10000;
     public Transform bunkerArrowWaypoint;
     public float scanDuration = 3f, cooldownDuration = 25f, slideDuration = 0.3f;
     PlayerController player;
@@ -15,7 +16,10 @@ public class BunkerTablet : MonoBehaviour
     Transform tablet;
     RectTransform arrow;
     Material casingMaterial, trimMaterial, glassMaterial;
-    TextMeshProUGUI status;
+    TextMeshProUGUI status, coordinates;
+    Vector2 mapMin, mapMax;
+    bool hasMapBounds;
+    Vector2Int displayedCoordinates;
     GameObject view;
     bool held;
     public bool IsEquipped => held;
@@ -94,6 +98,8 @@ public class BunkerTablet : MonoBehaviour
         if (Time.time < readyAt) return false;
         if (bunkerArrowWaypoint == null) ResolveWaypoint();
         if (bunkerArrowWaypoint == null) return false;
+        hasMapBounds = TryGetMapBounds(bunkerArrowWaypoint.gameObject.scene, out mapMin, out mapMax);
+        displayedCoordinates = new Vector2Int(-1, -1);
         scanEnds = Time.time + scanDuration;
         readyAt = scanEnds + cooldownDuration;
         return true;
@@ -103,15 +109,49 @@ public class BunkerTablet : MonoBehaviour
     {
         bool scanning = Time.time < scanEnds && bunkerArrowWaypoint != null;
         arrow.gameObject.SetActive(scanning);
+        coordinates.gameObject.SetActive(scanning && hasMapBounds);
         if (scanning)
         {
             Vector3 direction = bunkerArrowWaypoint.position - transform.position;
             Transform camera = player.playerCamera != null ? player.playerCamera : transform;
             float bearing = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
             arrow.localRotation = Quaternion.Euler(0f, 0f, -Mathf.DeltaAngle(camera.eulerAngles.y, bearing));
+            if (hasMapBounds)
+            {
+                Vector2Int position = ToMapCoordinates(transform.position, mapMin, mapMax);
+                if (position != displayedCoordinates)
+                {
+                    displayedCoordinates = position;
+                    coordinates.SetText("X {0:0}   Y {1:0}", position.x, position.y);
+                }
+            }
         }
         status.text = scanning ? "BUNKER SIGNAL" : Time.time < readyAt ? "RECHARGING  " + Mathf.CeilToInt(readyAt - Time.time) + "s"
             : bunkerArrowWaypoint == null ? "NO WAYPOINT SIGNAL" : "LEFT CLICK TO SCAN";
+    }
+
+    static bool TryGetMapBounds(Scene scene, out Vector2 min, out Vector2 max)
+    {
+        min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+        max = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
+        foreach (var terrain in Terrain.activeTerrains)
+        {
+            if (terrain.gameObject.scene != scene || terrain.terrainData == null) continue;
+            Vector3 origin = terrain.GetPosition();
+            Vector3 size = terrain.terrainData.size;
+            var corner = new Vector2(origin.x, origin.z);
+            min = Vector2.Min(min, corner);
+            max = Vector2.Max(max, corner + new Vector2(size.x, size.z));
+        }
+        return max.x > min.x && max.y > min.y;
+    }
+
+    static Vector2Int ToMapCoordinates(Vector3 position, Vector2 min, Vector2 max)
+    {
+        // The map's north/south axis uses world Z; altitude is independent.
+        return new Vector2Int(
+            Mathf.RoundToInt(Mathf.InverseLerp(min.x, max.x, position.x) * MapGridSize),
+            Mathf.RoundToInt(Mathf.InverseLerp(min.y, max.y, position.z) * MapGridSize));
     }
 
     void Equip(bool value)
@@ -151,6 +191,8 @@ public class BunkerTablet : MonoBehaviour
         screen.localPosition = new Vector3(0f, 0.005f, -0.024f);
         Label(screen, "BUNKER LOCATOR", new Vector2(0f, 112f), 21f);
         status = Label(screen, "LEFT CLICK TO SCAN", new Vector2(0f, -110f), 17f);
+        coordinates = Label(screen, "Map coordinates", new Vector2(0f, -76f), 21f);
+        coordinates.gameObject.SetActive(false);
         Label(screen, "1  /  STOW", new Vector2(0f, -137f), 12f);
         arrow = new GameObject("Waypoint arrow", typeof(RectTransform)).GetComponent<RectTransform>();
         arrow.SetParent(screen, false);

@@ -94,7 +94,7 @@ public sealed class MonsterGuide : MonoBehaviour
         var image=seen?Resources.Load<Texture2D>("MonsterGuide/"+entry.id):null;
         portrait.texture=image;
         portraitFrame.SetActive(image!=null);
-        bool illustrated=entry.id=="Whisper"||entry.id=="Burrow"||entry.id=="Yeller";
+        bool illustrated=entry.id=="Yeller";
         imageNote.text=image==null?"":illustrated?"FIELD ILLUSTRATION":"MODEL RECORD  /  "+entry.name;
         index.text="LEFT & RIGHT ARROWS TO BROWSE";
         for(int i=0;i<rows.Length;i++){
@@ -105,7 +105,7 @@ public sealed class MonsterGuide : MonoBehaviour
     static void Stretch(GameObject go,Vector2 min,Vector2 max){var r=go.GetComponent<RectTransform>();r.anchorMin=min;r.anchorMax=max;r.offsetMin=r.offsetMax=Vector2.zero;}
     GameObject Panel(Transform parent,string name,Vector2 min,Vector2 max,Color color){var go=new GameObject(name,typeof(RectTransform),typeof(Image));go.transform.SetParent(parent,false);Stretch(go,min,max);go.GetComponent<Image>().color=color;return go;}
     TMP_Text Text(Transform parent,string value,Vector2 min,Vector2 max,int size,Color color){var go=new GameObject("Guide text",typeof(RectTransform),typeof(TextMeshProUGUI));go.transform.SetParent(parent,false);Stretch(go,min,max);var text=go.GetComponent<TextMeshProUGUI>();text.font=font;text.text=value;text.color=color;text.fontSize=size;text.enableAutoSizing=true;text.fontSizeMin=size-3;text.fontSizeMax=size;text.alignment=TextAlignmentOptions.TopLeft;text.raycastTarget=false;return text;}
-    Button Button(Transform parent,string label,Vector2 min,Vector2 max,UnityEngine.Events.UnityAction action){var go=Panel(parent,label,min,max,Surface);var b=go.AddComponent<Button>();b.targetGraphic=go.GetComponent<Image>();b.onClick.AddListener(action);var colors=b.colors;colors.highlightedColor=new Color(.8f,.65f,.55f);colors.selectedColor=colors.highlightedColor;b.colors=colors;var text=Text(go.transform,label,new Vector2(.055f,.08f),new Vector2(.945f,.92f),18,Ink);text.alignment=TextAlignmentOptions.MidlineLeft;return b;}
+    Button Button(Transform parent,string label,Vector2 min,Vector2 max,UnityEngine.Events.UnityAction action){var go=Panel(parent,label,min,max,Surface);var b=go.AddComponent<Button>();MenuButtonFeedback.Apply(b);b.targetGraphic=go.GetComponent<Image>();b.onClick.AddListener(action);var colors=b.colors;colors.highlightedColor=new Color(.8f,.65f,.55f);colors.selectedColor=colors.highlightedColor;b.colors=colors;var text=Text(go.transform,label,new Vector2(.055f,.08f),new Vector2(.945f,.92f),18,Ink);text.alignment=TextAlignmentOptions.MidlineLeft;return b;}
     void OnDestroy(){
         if(settingsRect!=null){settingsRect.sizeDelta=settingsSize;settingsRect.anchoredPosition=settingsPosition;}
         if(settingsLabelRect!=null){settingsLabelRect.anchorMin=labelMin;settingsLabelRect.anchorMax=labelMax;settingsLabelRect.offsetMin=labelOffsetMin;settingsLabelRect.offsetMax=labelOffsetMax;}

@@ -233,8 +233,28 @@ public class NightTimeManager : NetworkBehaviour
         else
         {
             var player = FindObjectOfType<OxygenSystem>();
-            if (player != null && !player.IsDead()) StartCoroutine(NightTransition.Instance.CompleteOffline(nextSceneName, true));
+            if (player != null && !player.IsDead())
+            {
+                if (Networking.NightStartUnlock.UnlocksOnClear(gameObject.scene.name))
+                    Networking.NightStartUnlock.Grant();
+                StartCoroutine(NightTransition.Instance.CompleteOffline(nextSceneName, true));
+            }
         }
+    }
+
+    internal void GrantNightStartsTo(ulong[] survivors)
+    {
+        if (!IsSpawned || !IsServer || survivors.Length == 0) return;
+        UnlockNightStartsClientRpc(new ClientRpcParams
+        {
+            Send = new ClientRpcSendParams { TargetClientIds = survivors }
+        });
+    }
+
+    [ClientRpc]
+    private void UnlockNightStartsClientRpc(ClientRpcParams rpc = default)
+    {
+        Networking.NightStartUnlock.Grant();
     }
 
     [ClientRpc]

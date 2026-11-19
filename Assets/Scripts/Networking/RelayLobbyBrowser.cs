@@ -404,6 +404,7 @@ namespace Networking
         {
             var obj = Panel(parent, title, size, position);
             var button = obj.AddComponent<Button>();
+            MenuButtonFeedback.Apply(button);
             button.targetGraphic = obj.GetComponent<Image>();
             var colors = button.colors;
             colors.highlightedColor = new Color(1.22f, 1.22f, 1.22f, 1f);

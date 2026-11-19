@@ -18,18 +18,16 @@ namespace Networking
         private bool hasRoster;
         private Coroutine spawnRoutine;
         private Coroutine loadRoutine;
-        private readonly ContinuousNightRun continuousRun = new ContinuousNightRun();
         private string sourceScene;
         private string initialScene;
         private bool awaitingInitialScene;
-        public void BeginCampaign(string startScene) {continuousRun.Begin(startScene);initialScene=startScene;awaitingInitialScene=true;}
+        public void BeginCampaign(string startScene) {initialScene=startScene;awaitingInitialScene=true;}
         public static bool ShouldResetCampaign(bool listening, bool inMenu, bool awaitingScene)
             => !listening || (inMenu && !awaitingScene);
         private void ObserveSceneLoad(Scene scene,LoadSceneMode mode)
         {
             if(!scene.name.StartsWith("Night"))return;
             if(awaitingInitialScene && scene.name==initialScene){awaitingInitialScene=false;return;}
-            if(!transferring)continuousRun.Reset();
         }
 
         private void Awake()
@@ -75,6 +73,8 @@ namespace Networking
 
             pendingDestination = null;
             sourceScene = SceneManager.GetActiveScene().name;
+            if (NightStartUnlock.UnlocksOnClear(sourceScene))
+                NightTimeManager.Instance?.GrantNightStartsTo(new List<ulong>(survivors).ToArray());
             destination = sceneName;
             hasRoster = true;
             transferring = true;
@@ -105,8 +105,6 @@ namespace Networking
             List<ulong> completed, List<ulong> timedOut)
         {
             if (sceneName != destination) return;
-            bool hostSurvived=manager.IsHost && survivors.Contains(manager.LocalClientId) && completed.Contains(manager.LocalClientId);
-            if(continuousRun.Arrive(sourceScene,sceneName,hostSurvived)) NightStartUnlock.Grant();
             Debug.Log($"[Level Progression] {sceneName} network load completed: {completed.Count} ready, {timedOut.Count} timed out.");
             manager.SceneManager.OnLoadEventCompleted -= OnLevelLoaded;
             foreach (ulong clientId in timedOut)
@@ -153,10 +151,6 @@ namespace Networking
 
         private void Update()
         {
-            if(manager!=null && manager.IsHost && manager.LocalClient?.PlayerObject!=null){
-                var life=manager.LocalClient.PlayerObject.GetComponent<NetworkOxygenState>();
-                if(life!=null && life.IsDead.Value)continuousRun.Reset();
-            }
             if (manager != null && manager.IsServer && manager.IsListening && !transferring &&
                 pendingDestination != null && manager.GetComponent<ReviveSession>()?.Current.Active != true)
             {
@@ -173,7 +167,6 @@ namespace Networking
                 if (spawnRoutine != null) StopCoroutine(spawnRoutine);
                 if (loadRoutine != null) StopCoroutine(loadRoutine);
                 spawnRoutine = loadRoutine = null;
-                continuousRun.Reset();
                 awaitingInitialScene = false;
                 hasRoster = false;
                 pendingDestination = null;

@@ -49,6 +49,18 @@ public sealed class SandStalker : NetworkBehaviour
     readonly List<PlayerController> players = new List<PlayerController>();
     bool Online => NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
     double Now => Online ? NetworkManager.Singleton.ServerTime.Time : Time.realtimeSinceStartupAsDouble;
+    float ExtraBodyRadius => motor.radius * (Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z)) - 1f);
+    Vector3 SightCenter => transform.TransformPoint(motor.center);
+
+    public bool TryNeutralizeForDefense(float seconds)
+    {
+        if (!isActiveAndEnabled || !ready || phase == Phase.Dormant ||
+            (Online && (!IsSpawned || !IsServer))) return false;
+        Rest(seconds);
+        if (Online) Publish();
+        Present();
+        return true;
+    }
 
     void Awake()
     {
@@ -167,7 +179,7 @@ public sealed class SandStalker : NetworkBehaviour
     bool Visible(PlayerController player, float range)
     {
         return Living(player) && Vector3.Distance(transform.position, player.transform.position) <= range &&
-            ClearLine(transform.position + Vector3.up, player.transform.position + Vector3.up, player);
+            ClearLine(SightCenter, player.transform.position + Vector3.up, player);
     }
 
     PlayerController FindTarget(PlayerController exclude = null)
@@ -183,7 +195,7 @@ public sealed class SandStalker : NetworkBehaviour
 
     Vector3 Eye(PlayerController player) => player.playerCamera != null ? player.playerCamera.position : player.transform.position + Vector3.up * 1.6f;
     Vector3 ViewDirection(PlayerController player) => Quaternion.Euler(player.GetCameraPitch(), player.transform.eulerAngles.y, 0) * Vector3.forward;
-    bool InPlayerView(PlayerController player) => Vector3.Angle(ViewDirection(player), transform.position + Vector3.up - Eye(player)) < 65 && Visible(player, 38);
+    bool InPlayerView(PlayerController player) => Vector3.Angle(ViewDirection(player), SightCenter - Eye(player)) < 65 && Visible(player, 38);
 
     bool Lit()
     {
@@ -198,10 +210,21 @@ public sealed class SandStalker : NetworkBehaviour
                 range = Mathf.Min(22, light.range); halfAngle = light.spotAngle * .5f;
                 break;
             }
-            if (on && Visible(player, range) && Vector3.Angle(ViewDirection(player), transform.position + Vector3.up - Eye(player)) <= halfAngle &&
-                ClearLine(Eye(player), transform.position + Vector3.up, player)) return true;
+            if (!on || !Living(player)) continue;
+            Vector3 eye = Eye(player);
+            Vector3 direction = ViewDirection(player);
+            if (InBeam(player, eye, direction, SightCenter, range, halfAngle)) return true;
+            if (Mathf.Abs(transform.lossyScale.y) > 1.01f &&
+                InBeam(player, eye, direction, transform.position + Vector3.up * motor.center.y, range, halfAngle)) return true;
         }
         return false;
+    }
+
+    bool InBeam(PlayerController player, Vector3 origin, Vector3 direction, Vector3 point, float range, float halfAngle)
+    {
+        Vector3 delta = point - origin;
+        return delta.sqrMagnitude <= range * range && Vector3.Angle(direction, delta) <= halfAngle &&
+            ClearLine(origin, point, player);
     }
 
     void Warn()
@@ -266,24 +289,26 @@ public sealed class SandStalker : NetworkBehaviour
             if (burrow && strikePending) {
                 motor.enabled = false;
                 float distance = Vector3.ProjectOnPlane(aim - strikePoint, Vector3.up).magnitude;
-                dodged |= distance <= 1.6f && JumpSafe(target);
+                float strikeRadius = Mathf.Max(.25f, 1.6f + ExtraBodyRadius);
+                dodged |= distance <= strikeRadius && JumpSafe(target);
                 if (Time.time < strikeAt) return;
                 strikePending = false;
                 if (dodged) { Rest(BurrowRespawnSeconds); return; }
-                if (distance <= 1.6f) { Kill(target); Rest(BurrowRespawnSeconds); return; }
+                if (distance <= strikeRadius) { Kill(target); Rest(BurrowRespawnSeconds); return; }
                 // Running on the ground does not consume an attack or open a free cooldown.
             }
             Vector3 delta = Vector3.ProjectOnPlane(aim - transform.position, Vector3.up);
             float travel = speed * Time.deltaTime;
             step = delta.normalized * Mathf.Min(delta.magnitude, travel);
-            if (delta.magnitude <= (burrow ? Mathf.Max(.25f, travel) : 1.1f)) {
+            float contactRange = Mathf.Max(.25f, (burrow ? Mathf.Max(.25f, travel) : 1.1f) + ExtraBodyRadius);
+            if (delta.magnitude <= contactRange) {
                 if (burrow) {
                     strikePoint = transform.position; motor.enabled = false;
                     strikePending = true; dodged = JumpSafe(target);
                     // Brief host-side grace allows an owning client's jump update to arrive.
                     strikeAt = Time.time + .18f; return;
                 }
-                if (Visible(target, 2)) { Kill(target); Rest(5); return; }
+                if (Visible(target, 2 + Mathf.Max(0, ExtraBodyRadius))) { Kill(target); Rest(5); return; }
             }
         } else if (phase == Phase.Retreating) {
             if (Time.time >= nextRetreatPoint || Vector3.Distance(transform.position, destination) < 2) ChooseRetreat();

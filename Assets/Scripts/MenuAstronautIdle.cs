@@ -9,6 +9,7 @@ namespace Networking
     public sealed class MenuAstronautIdle : MonoBehaviour
     {
         public float PhaseOffset { get; set; }
+        public bool UseWavePose { get; set; }
 
         private SpriteRenderer passingShadow;
         private Sprite shadowSprite;
@@ -69,6 +70,7 @@ namespace Networking
         {
             initialized = true;
             Animator animator = FindHumanoidAnimator();
+            if (UseWavePose) ApplyWavePose(animator);
             if (animator != null)
             {
                 AddBone(animator, HumanBodyBones.Spine, Vector3.right, 1.5f, 0f);
@@ -93,6 +95,50 @@ namespace Networking
             AddNamedBone("Bip001 R Forearm", Vector3.forward, 3.0f, Mathf.PI + 0.8f);
             AddNamedBone("Bip001 L Thigh", Vector3.right, 1.5f, Mathf.PI);
             AddNamedBone("Bip001 R Thigh", Vector3.right, 1.5f, 0f);
+        }
+
+        private void ApplyWavePose(Animator animator)
+        {
+            var rig = animator == null ? GetComponentsInChildren<Transform>(true) : null;
+            Transform Joint(HumanBodyBones bone, string name)
+            {
+                if (animator != null) return animator.GetBoneTransform(bone);
+                foreach (var child in rig)
+                    if (child.name == name) return child;
+                return null;
+            }
+
+            var leftArm = Joint(HumanBodyBones.LeftUpperArm, "Bip001 L UpperArm");
+            var rightArm = Joint(HumanBodyBones.RightUpperArm, "Bip001 R UpperArm");
+            var hips = Joint(HumanBodyBones.Hips, "Bip001 Pelvis");
+            var head = Joint(HumanBodyBones.Head, "Bip001 Head");
+            if (leftArm == null || rightArm == null || hips == null || head == null) return;
+
+            Vector3 right = (rightArm.position - leftArm.position).normalized;
+            Vector3 forward = Vector3.Cross(right, head.position - hips.position).normalized;
+            Vector3 up = Vector3.Cross(forward, right);
+
+            var rightElbow = Joint(HumanBodyBones.RightLowerArm, "Bip001 R Forearm");
+            AimJoint(rightArm, rightElbow, right + up * .32f + forward * .2f);
+            AimJoint(rightElbow, Joint(HumanBodyBones.RightHand, "Bip001 R Hand"), up + right * .16f + forward * .15f);
+
+            var leftElbow = Joint(HumanBodyBones.LeftLowerArm, "Bip001 L Forearm");
+            AimJoint(leftArm, leftElbow, -right * .45f - up + forward * .1f);
+            AimJoint(leftElbow, Joint(HumanBodyBones.LeftHand, "Bip001 L Hand"), -up * .8f - right * .25f + forward * .3f);
+
+            var leftKnee = Joint(HumanBodyBones.LeftLowerLeg, "Bip001 L Calf");
+            AimJoint(Joint(HumanBodyBones.LeftUpperLeg, "Bip001 L Thigh"), leftKnee, forward * .8f - up - right * .18f);
+            AimJoint(leftKnee, Joint(HumanBodyBones.LeftFoot, "Bip001 L Foot"), -up * .65f - forward * .75f);
+
+            var rightKnee = Joint(HumanBodyBones.RightLowerLeg, "Bip001 R Calf");
+            AimJoint(Joint(HumanBodyBones.RightUpperLeg, "Bip001 R Thigh"), rightKnee, -up + right * .2f);
+            AimJoint(rightKnee, Joint(HumanBodyBones.RightFoot, "Bip001 R Foot"), -up - forward * .2f);
+        }
+
+        private static void AimJoint(Transform joint, Transform child, Vector3 direction)
+        {
+            if (joint == null || child == null) return;
+            joint.rotation = Quaternion.FromToRotation(child.position - joint.position, direction) * joint.rotation;
         }
 
         private Animator FindHumanoidAnimator()

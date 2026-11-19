@@ -372,11 +372,24 @@ public class DefenseSystem : NetworkBehaviour
 
         int affectedCount = 0;
         List<GameObject> threateningZombies = new List<GameObject>();
+        List<string> neutralizedNames = new List<string>();
 
         foreach (GameObject monster in monsters)
         {
             if (monster == null || !monster.activeInHierarchy)
             {
+                continue;
+            }
+
+            if (monster.TryGetComponent<SandStalker>(out var stalker))
+            {
+                if (monster.scene == gameObject.scene &&
+                    Vector3.Distance(monster.transform.position, objectiveTransform.position) <= threatRadius &&
+                    stalker.TryNeutralizeForDefense(disableTime))
+                {
+                    neutralizedNames.Add($"- {monster.name}");
+                    affectedCount++;
+                }
                 continue;
             }
 
@@ -423,7 +436,6 @@ public class DefenseSystem : NetworkBehaviour
                 }
             }
 
-            List<string> neutralizedNames = new List<string>();
             foreach (GameObject zombie in threateningZombies)
             {
                 if (zombie != null) neutralizedNames.Add($"- {zombie.name}");
