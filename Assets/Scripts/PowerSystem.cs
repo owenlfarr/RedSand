@@ -49,6 +49,8 @@ public class PowerSystem : NetworkBehaviour
     private AudioSource audioSource;
     private int consecutiveSafeChecks;
     private bool skipNextOutageCheck;
+    private bool openingOutageApplied;
+    public bool OpeningOutageApplied => openingOutageApplied;
 
     public NetworkVariable<bool> IsPowerOutNetwork = new NetworkVariable<bool>(
         false,
@@ -102,6 +104,7 @@ public class PowerSystem : NetworkBehaviour
         }
 
         UpdatePowerStatusUI();
+        ApplyOpeningOutage();
     }
 
     public override void OnNetworkSpawn()
@@ -109,6 +112,7 @@ public class PowerSystem : NetworkBehaviour
         IsPowerOutNetwork.OnValueChanged += OnPowerOutNetworkChanged;
         if (IsServer)
         {
+            openingOutageApplied = false;
             isPowerOut = false;
             nextOutageCheckTime = Time.time + outageCheckInterval;
             IsPowerOutNetwork.Value = false;
@@ -139,6 +143,7 @@ public class PowerSystem : NetworkBehaviour
     void Update()
     {
         if (IsNetworkSessionActive() && !IsSpawned) return;
+        ApplyOpeningOutage();
         if (IsNetworkSessionActive())
         {
             RefreshLocalPlayerTransform();
@@ -190,6 +195,15 @@ public class PowerSystem : NetworkBehaviour
         {
             SetPowerState(false);
         }
+    }
+
+    void ApplyOpeningOutage()
+    {
+        if (openingOutageApplied || !MeteorStrike.SupportsScene(gameObject.scene.name)) return;
+        if (IsNetworkSessionActive() && (!IsSpawned || !IsServer ||
+            (NetworkGameState.Instance != null && !NetworkGameState.Instance.IsSpawned))) return;
+        TriggerPowerOutage();
+        openingOutageApplied = isPowerOut;
     }
 
     void CheckForPowerOutage()

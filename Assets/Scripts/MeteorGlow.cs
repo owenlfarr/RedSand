@@ -21,7 +21,7 @@ public sealed class MeteorGlow : MonoBehaviour
             if(renderer==null||!renderer.enabled||!renderer.gameObject.activeInHierarchy)continue;
             var bounds=renderer.bounds;distance=Mathf.Max(distance,Vector3.Distance(eye,bounds.center)+bounds.extents.magnitude+10);
         }
-        return distance;
+        return Mathf.Max(distance, MeteorStrikeEffects.RequiredViewDistance(eye));
     }
     public Material surfaceMaterial;
     public AudioClip flybyClip;
@@ -32,6 +32,16 @@ public sealed class MeteorGlow : MonoBehaviour
     static void Loaded(Scene scene,LoadSceneMode mode){
         nextMeshRefresh=-1;
         if(!NightTransition.IsNightScene(scene.name))return;
+        if(!MeteorStrike.SupportsScene(scene.name)){
+            foreach(var root in scene.GetRootGameObjects())foreach(var candidate in root.GetComponentsInChildren<Transform>(true)){
+                bool hide=string.Equals(candidate.name,"Meteor",System.StringComparison.OrdinalIgnoreCase)||string.Equals(candidate.name,"Meteorite",System.StringComparison.OrdinalIgnoreCase)||candidate.GetComponent<MeteorGlow>()!=null;
+                var mesh=candidate.GetComponent<Renderer>();
+                if(mesh!=null)foreach(var material in mesh.sharedMaterials)
+                    if(material!=null&&material.shader!=null&&material.shader.name=="RedSand/Burning Meteor")hide=true;
+                if(hide)candidate.gameObject.SetActive(false);
+            }
+            return;
+        }
         var prefab=Resources.Load<GameObject>("BurningMeteor");if(prefab==null){Debug.LogWarning("Meteor prefab is not installed.");return;}
         foreach(var root in scene.GetRootGameObjects())foreach(var candidate in root.GetComponentsInChildren<Transform>(true)){
             var renderer=candidate.GetComponent<Renderer>();

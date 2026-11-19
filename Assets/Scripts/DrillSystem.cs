@@ -27,7 +27,7 @@ public struct DrillSnapshot : INetworkSerializable, IEquatable<DrillSnapshot>
 }
 
 [RequireComponent(typeof(NetworkObject))]
-public sealed class DrillSystem : NetworkBehaviour
+public sealed partial class DrillSystem : NetworkBehaviour
 {
     public Transform drillButton;
     public Collider buttonCollider;
@@ -75,12 +75,16 @@ public sealed class DrillSystem : NetworkBehaviour
             stockpile.Changed += StockpileChanged;
         }
         Team.OnValueChanged += StateChanged;
+        Relocation.OnValueChanged += RelocationChanged;
+        if (IsServer) Relocation.Value = default;
         EnsureFeedbackVisual();
+        ApplyRelocationVisual();
         RefreshScreen();
     }
     public override void OnNetworkDespawn()
     {
         Team.OnValueChanged -= StateChanged;
+        Relocation.OnValueChanged -= RelocationChanged;
         if (stockpile != null) stockpile.Changed -= StockpileChanged;
         elapsed = 0f;
         if (promptCanvas != null) promptCanvas.SetActive(false);
@@ -88,6 +92,7 @@ public sealed class DrillSystem : NetworkBehaviour
     public override void OnDestroy()
     {
         Team.OnValueChanged -= StateChanged;
+        Relocation.OnValueChanged -= RelocationChanged;
         if (stockpile != null) stockpile.Changed -= StockpileChanged;
         if (promptCanvas != null) Destroy(promptCanvas);
         base.OnDestroy();
@@ -117,9 +122,10 @@ public sealed class DrillSystem : NetworkBehaviour
 
     void Update()
     {
+        UpdateRelocation();
         if (Authority)
         {
-            if (PowerUnavailable) StopDrilling();
+            if (PowerUnavailable || RelocationBlocksDrilling) StopDrilling();
             var state = Current;
             if (state.Enabled)
             {
@@ -132,7 +138,7 @@ public sealed class DrillSystem : NetworkBehaviour
                 Commit(state);
             }
         }
-        UpdateInteraction();
+        if (!UpdateRelocationInteraction()) UpdateInteraction();
         UpdateFeedbackVisual();
     }
     void Commit(DrillSnapshot state)
@@ -184,7 +190,7 @@ public sealed class DrillSystem : NetworkBehaviour
     }
     void SetEnabled(bool enabled)
     {
-        if (!Authority || (enabled && PowerUnavailable)) return;
+        if (!Authority || (enabled && (PowerUnavailable || RelocationBlocksDrilling))) return;
         var state = Current;
         if (state.Enabled == enabled) return;
         state.Enabled = enabled;
@@ -197,6 +203,7 @@ public sealed class DrillSystem : NetworkBehaviour
     }
     bool CanUse(GameObject player)
     {
+        if (CurrentRelocation.Stage == DrillRelocationStage.Deployed) return CanReachDrill(player);
         if (drillButton == null || buttonCollider == null || !buttonCollider.enabled || !player.activeInHierarchy) return false;
         var controller = player.GetComponent<PlayerController>();
         if (controller == null || !controller.enabled) return false;
@@ -235,7 +242,8 @@ public sealed class DrillSystem : NetworkBehaviour
         if (aimed && prompt == null) CreatePrompt();
         if (promptCanvas != null) promptCanvas.SetActive(aimed);
         if (!aimed) return;
-        prompt.text = PowerUnavailable ? "DRILL / POWER UNAVAILABLE" : Current.Enabled ? "[E] DISABLE DRILL" : "[E] ENABLE DRILL";
+        prompt.text = RelocationBlocksDrilling ? "DRILL / RELOCATION REQUIRED" : PowerUnavailable ? "DRILL / POWER UNAVAILABLE" : Current.Enabled ? "[E] DISABLE DRILL" : "[E] ENABLE DRILL";
+        if (RelocationBlocksDrilling) return;
         if (Input.GetKeyDown(KeyCode.E) && Time.unscaledTime >= nextRequest)
         {
             nextRequest = Time.unscaledTime + 0.25f;
@@ -246,9 +254,10 @@ public sealed class DrillSystem : NetworkBehaviour
     {
         EnsureFeedbackVisual();
         var state = Current;
+        if (RefreshRelocationScreen()) { UpdateFeedbackVisual(); return; }
         if (statusText != null)
         {
-            statusText.text = state.Enabled ? "DRILL: ENABLED" : "DRILL: DISABLED";
+            statusText.text = CurrentRelocation.Stage == DrillRelocationStage.Deployed ? (state.Enabled ? "METEORITE: DRILLING" : "METEORITE: READY") : state.Enabled ? "DRILL: ENABLED" : "DRILL: DISABLED";
             statusText.color = state.Enabled ? new Color(0.48f, 0.95f, 0.72f) : new Color(1f, 0.39f, 0.24f);
         }
         if (materialsText != null) materialsText.text = $"METAL = {state.Metal}\nGOLD = {state.Gold}\nPLASMA = {state.Plasma}";
@@ -329,7 +338,14 @@ public sealed class DrillSystem : NetworkBehaviour
             return;
         }
 
-        bool active = Current.Enabled && !PowerUnavailable;
+        bool active = Current.Enabled && !PowerUnavailable && !RelocationBlocksDrilling;
+        if (RelocationBlocksDrilling)
+        {
+            activityFlash.color = Color.clear;
+            activityBar.color = new Color(.22f, .015f, .01f, 1);
+            activityFill.color = new Color(1, .12f, .04f, 1);
+            return;
+        }
         float timeRemaining = resourceFlashUntil - Time.unscaledTime;
         if (timeRemaining > 0f)
         {
