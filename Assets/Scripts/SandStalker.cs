@@ -13,7 +13,13 @@ public sealed class SandStalker : NetworkBehaviour
     public AudioClip warningClip, burrowingClip;
     public float speed = 10.5f, sightRange = 32f;
     public const float BurrowRespawnSeconds = 30f;
+    const float HopDuration = .75f;
+    const float LandingPause = .5f;
+    // The authored clip returns to ground height about three quarters through its cycle.
+    const float HopLandingPose = .75f;
     public NetworkVariable<Vector3> Position = new NetworkVariable<Vector3>();
+    public NetworkVariable<float> Heading = new NetworkVariable<float>();
+    public NetworkVariable<double> HopStarted = new NetworkVariable<double>(-1);
     public NetworkVariable<int> State = new NetworkVariable<int>();
     public NetworkVariable<int> Cue = new NetworkVariable<int>();
     public NetworkVariable<ulong> TargetId = new NetworkVariable<ulong>(ulong.MaxValue);
@@ -26,6 +32,10 @@ public sealed class SandStalker : NetworkBehaviour
     public AudioSource BurrowingSource => diggingSource;
 
     CharacterController motor;
+    Animator visualAnimator;
+    int hopAnimation;
+    double hopStarted = -1;
+    float hopProgress;
     AudioSource warningSource, diggingSource;
     AudioClip generatedWarning, generatedDigging;
     PlayerController target;
@@ -44,6 +54,15 @@ public sealed class SandStalker : NetworkBehaviour
     {
         motor = GetComponent<CharacterController>();
         motor.enabled = false;
+        if (visual != null)
+        {
+            visualAnimator = visual.GetComponentInChildren<Animator>(true);
+            if (!burrow && visualAnimator != null)
+            {
+                hopAnimation = Animator.StringToHash("Base Layer.Hop");
+                visualAnimator.speed = 0;
+            }
+        }
         home = destination = transform.position;
         warningSource = gameObject.AddComponent<AudioSource>();
         diggingSource = gameObject.AddComponent<AudioSource>();
@@ -76,7 +95,7 @@ public sealed class SandStalker : NetworkBehaviour
     {
         wasOnline = true; seenCue = Cue.Value; motor.enabled = IsServer;
         if (IsServer) { Snap(Ground(transform.position)); Position.Value = transform.position; Publish(); }
-        else { transform.position = Position.Value; phase = (Phase)State.Value; }
+        else { transform.SetPositionAndRotation(Position.Value, Quaternion.Euler(0, Heading.Value, 0)); phase = (Phase)State.Value; }
         Present();
     }
 
@@ -89,6 +108,7 @@ public sealed class SandStalker : NetworkBehaviour
             if (!IsSpawned) return;
             if (!IsServer) {
                 transform.position = Vector3.Lerp(transform.position, Position.Value, 1 - Mathf.Exp(-25 * Time.deltaTime));
+                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.Euler(0, Heading.Value, 0), 1 - Mathf.Exp(-18 * Time.deltaTime));
                 phase = (Phase)State.Value; Present(); return;
             }
         } else {
@@ -103,6 +123,8 @@ public sealed class SandStalker : NetworkBehaviour
     void Publish()
     {
         Position.Value = transform.position; State.Value = (int)phase;
+        Heading.Value = transform.eulerAngles.y;
+        HopStarted.Value = hopStarted;
         TargetId.Value = target != null && target.IsSpawned ? target.OwnerClientId : ulong.MaxValue;
     }
 
@@ -200,6 +222,7 @@ public sealed class SandStalker : NetworkBehaviour
     void Rest(float seconds)
     {
         target = null; phase = Phase.Dormant; until = Time.time + seconds; strikePending = dodged = false; motor.enabled = false;
+        hopStarted = -1;
         dormantUntil = Now + seconds;
         if (Online) DormantUntil.Value = dormantUntil;
     }
@@ -278,9 +301,28 @@ public sealed class SandStalker : NetworkBehaviour
                 Vector3 goal = phase == Phase.Chasing ? target.transform.position : destination;
                 step = route.Direction(motor, goal, step.normalized) * step.magnitude;
             }
+            if (!burrow) step = HopStep(step);
+            if (step.sqrMagnitude > 0)
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(step), 540 * Time.deltaTime);
             gravity = motor.isGrounded ? -2 : Mathf.Max(-40, gravity - 25 * Time.deltaTime);
             motor.Move(step + Vector3.up * gravity * Time.deltaTime);
         }
+    }
+
+    Vector3 HopStep(Vector3 step)
+    {
+        double now = Now;
+        if (hopStarted < 0 || now >= hopStarted + HopDuration + LandingPause)
+        {
+            if (step.sqrMagnitude == 0) return step;
+            hopStarted = now;
+            hopProgress = 0;
+        }
+
+        float current = Mathf.Clamp01((float)(now - hopStarted) / HopDuration);
+        float distanceFraction = Mathf.SmoothStep(0, 1, current) - Mathf.SmoothStep(0, 1, hopProgress);
+        hopProgress = current;
+        return step * (distanceFraction * HopDuration / Mathf.Max(Time.deltaTime, .0001f));
     }
 
     public static bool JumpSafe(PlayerController player)
@@ -325,6 +367,13 @@ public sealed class SandStalker : NetworkBehaviour
     void Present()
     {
         if (visual != null) visual.SetActive(phase != Phase.Dormant && (!burrow || phase != Phase.Chasing));
+        if (!burrow && visualAnimator != null && visual.activeInHierarchy)
+        {
+            double started = Online ? HopStarted.Value : hopStarted;
+            float progress = started < 0 ? 0 : (float)(Now - started) * HopLandingPose / HopDuration;
+            // The looping state is driven by the same hop clock as the authoritative movement.
+            visualAnimator.Play(hopAnimation, 0, Mathf.Clamp(progress, 0, .999f));
+        }
         if (Online && seenCue != Cue.Value) { seenCue = Cue.Value; PlayWarning(); }
         bool underground = burrow && phase == Phase.Chasing;
         if (smoke != null) { if (underground && !smoke.isPlaying) smoke.Play(); else if (!underground && smoke.isPlaying) smoke.Stop(); }

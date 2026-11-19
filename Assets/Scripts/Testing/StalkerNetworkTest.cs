@@ -14,7 +14,7 @@ public sealed class StalkerNetworkTest : NetworkBehaviour
     public NetworkVariable<int> Stage=new NetworkVariable<int>();
     SandStalker whisper,burrow;string role;int prior=-1,checks;float nextReport;bool signalled;
     readonly Dictionary<ulong,Report> reports=new Dictionary<ulong,Report>();
-    struct Report {public int phase,warnings,deaths,burrowPhase,burrowWarnings;public Vector3 position;public bool motor,smoke,digging,cube;}
+    struct Report {public int phase,warnings,deaths,burrowPhase,burrowWarnings;public Vector3 position;public bool motor,smoke,digging,visualVisible;}
     const BindingFlags Private=BindingFlags.Instance|BindingFlags.NonPublic;
     IEnumerator Start(){
         var args=Environment.GetCommandLineArgs();int i=Array.IndexOf(args,"-stalkerTest");if(i<0)yield break;
@@ -44,7 +44,7 @@ public sealed class StalkerNetworkTest : NetworkBehaviour
         if(!signalled){signalled=true;obj.GetComponent<OxygenSystem>().SetFlashlightEnabled(lit);}
         if(!IsServer&&Time.time>=nextReport){nextReport=Time.time+.08f;ReportServerRpc((int)whisper.CurrentPhase,whisper.LocalWarnings,whisper.LocalDeaths,whisper.transform.position,whisper.GetComponent<CharacterController>().enabled,(int)burrow.CurrentPhase,burrow.LocalWarnings,burrow.smoke!=null&&burrow.smoke.isPlaying,burrow.BurrowingSource.isPlaying,burrow.visual.activeSelf);}
     }
-    [ServerRpc(RequireOwnership=false)]void ReportServerRpc(int phase,int warnings,int deaths,Vector3 position,bool motor,int burrowPhase,int burrowWarnings,bool smoke,bool digging,bool cube,ServerRpcParams rpc=default){reports[rpc.Receive.SenderClientId]=new Report{phase=phase,warnings=warnings,deaths=deaths,position=position,motor=motor,burrowPhase=burrowPhase,burrowWarnings=burrowWarnings,smoke=smoke,digging=digging,cube=cube};}
+    [ServerRpc(RequireOwnership=false)]void ReportServerRpc(int phase,int warnings,int deaths,Vector3 position,bool motor,int burrowPhase,int burrowWarnings,bool smoke,bool digging,bool visualVisible,ServerRpcParams rpc=default){reports[rpc.Receive.SenderClientId]=new Report{phase=phase,warnings=warnings,deaths=deaths,position=position,motor=motor,burrowPhase=burrowPhase,burrowWarnings=burrowWarnings,smoke=smoke,digging=digging,visualVisible=visualVisible};}
     void Set(object obj,string field,object value)=>obj.GetType().GetField(field,Private).SetValue(obj,value);
     void Reset(SandStalker monster,Vector3 position,PlayerController victim=null){
         var body=monster.GetComponent<CharacterController>();body.enabled=false;monster.transform.position=position+Vector3.up*.05f;body.enabled=true;
@@ -81,14 +81,14 @@ public sealed class StalkerNetworkTest : NetworkBehaviour
         Stage.Value=8;yield return new WaitForSeconds(.5f);Reset(burrow,new Vector3(80,0,0));
         yield return Wait(()=>burrow.CurrentPhase==SandStalker.Phase.Warning,"Burrow warns when remote player spotted",3);
         yield return Wait(()=>burrow.CurrentPhase==SandStalker.Phase.Chasing,"Burrow enters underground approach",3);
-        yield return Wait(()=>reports[id].burrowWarnings>0&&reports[id].smoke&&reports[id].digging&&!reports[id].cube,"client sees sand trail, hears digging, and hidden cube",2);
+        yield return Wait(()=>reports[id].burrowWarnings>0&&reports[id].smoke&&reports[id].digging&&!reports[id].visualVisible,"client sees sand trail and hears digging while Burrow is hidden",2);
         Stage.Value=9;
         yield return Wait(()=>burrow.CurrentPhase==SandStalker.Phase.Dormant,"Burrow strike ends in dormancy",3);
         Check(!life.IsDead.Value,"remote timed jump avoids strike");Check(burrow.DormantUntil.Value-NetworkManager.ServerTime.Time>29,"successful dodge grants thirty seconds");
         Stage.Value=10;File.WriteAllText("Logs/Stalker-latejoin.ready","ready");double ends=burrow.DormantUntil.Value;
         yield return Wait(()=>NetworkManager.ConnectedClientsList.Count>=3,"late client joins",25);
         var late=NetworkManager.ConnectedClientsList.First(c=>c.ClientId!=id&&c.ClientId!=NetworkManager.LocalClientId);
-        yield return Wait(()=>reports.ContainsKey(late.ClientId)&&reports[late.ClientId].burrowPhase==(int)SandStalker.Phase.Dormant&&!reports[late.ClientId].cube,"late join sees dormant Burrow with no visible cube",5);
+        yield return Wait(()=>reports.ContainsKey(late.ClientId)&&reports[late.ClientId].burrowPhase==(int)SandStalker.Phase.Dormant&&!reports[late.ClientId].visualVisible,"late join sees dormant Burrow with its model hidden",5);
         yield return Wait(()=>reports[late.ClientId].warnings==0,"late join does not replay historic Whisper warnings",3);
         while(NetworkManager.ServerTime.Time<ends-.2)yield return null;
         Check(burrow.CurrentPhase==SandStalker.Phase.Dormant&&!life.IsDead.Value,"no attacks before full thirty seconds expire");

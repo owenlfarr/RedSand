@@ -59,9 +59,11 @@ public static class LaterNightChecks
         root.AddComponent<NetworkObject>();
         var body = root.AddComponent<CharacterController>(); body.height=2; body.center=Vector3.up; body.radius=.45f; body.stepOffset=.4f; body.skinWidth=.04f;
         var monster = root.AddComponent<SandStalker>(); monster.burrow=burrow; monster.speed=burrow?18:10.5f;
-        var cube = GameObject.CreatePrimitive(PrimitiveType.Cube); cube.name=burrow?"Burrow cube placeholder":"Whisper translucent cube placeholder";
-        UnityEngine.Object.DestroyImmediate(cube.GetComponent<Collider>()); cube.transform.SetParent(root.transform,false); cube.transform.localPosition=Vector3.up; cube.transform.localScale=new Vector3(.95f,2,.95f);
-        cube.GetComponent<Renderer>().sharedMaterial=MakeMaterial(burrow?"BurrowCube":"WhisperCube",burrow?new Color(.43f,.27f,.15f):new Color(.65f,.8f,.85f,.35f),!burrow); monster.visual=cube;
+        string prefabPath=burrow?"Assets/Prefabs/BurrowMonster.prefab":"Assets/Prefabs/WhisperMonster.prefab";
+        var template=AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath)?.GetComponent<SandStalker>();
+        if (template==null || template.visual==null) throw new InvalidOperationException("Missing monster visual: "+prefabPath);
+        monster.visual=UnityEngine.Object.Instantiate(template.visual,root.transform,false);
+        monster.visual.name=template.visual.name;
         if (burrow) {
             var trail = new GameObject("Approaching sand smoke"); trail.transform.SetParent(root.transform,false);trail.transform.localPosition=Vector3.up*.15f;
             var ps=trail.AddComponent<ParticleSystem>(); var main=ps.main; main.playOnAwake=false; main.startLifetime=1.5f; main.startSpeed=.8f;main.startSize=new ParticleSystem.MinMaxCurve(.35f,.8f);main.startColor=new Color(.64f,.51f,.35f,.55f);main.simulationSpace=ParticleSystemSimulationSpace.World; main.maxParticles=180;
@@ -111,7 +113,14 @@ public static class LaterNightChecks
             Assert(monsters.Count(m=>!m.burrow)==(n>=4?1:0)&&monsters.Count(m=>m.burrow)==(n>=5?1:0),"new monster scene gating");checks++;
             if(n>=3){Assert(Components<NightTimeManager>(scene).Single().nextSceneName==(n==5?"":$"Night {n+1}"),"progression wiring");checks++;}
             if(n>=4){Assert(RadarWearRules.Capacity(n)==12,"twelve scans");checks++;Assert(Mathf.Approximately(Components<PowerSystem>(scene).Single().outageChance,n==4?.23f:.26f),"outage tuning");checks++;}
-            foreach(var monster in monsters){Assert(monster.visual!=null&&monster.visual.GetComponent<MeshRenderer>()!=null&&(!monster.burrow||monster.smoke!=null),"cube and smoke assigned");checks++;}
+            foreach(var monster in monsters){
+                var animator=monster.visual!=null?monster.visual.GetComponentInChildren<Animator>(true):null;
+                Assert(animator!=null&&animator.runtimeAnimatorController!=null&&
+                    animator.runtimeAnimatorController.animationClips.Any(clip=>clip.isLooping)&&
+                    monster.visual.GetComponentInChildren<SkinnedMeshRenderer>(true)!=null&&
+                    (!monster.burrow||monster.smoke!=null),"looping monster model and smoke assigned");
+                checks++;
+            }
         }
         File.WriteAllText("Logs/LaterNightsSceneResult.txt","PASS "+checks+" scene assertions plus canonical NGO scene identity preflight for every enabled scene.");
     }
@@ -126,7 +135,7 @@ public static class LaterNightChecks
         var camera=new GameObject("Preview camera",typeof(Camera)).GetComponent<Camera>();camera.transform.position=new Vector3(0,3,-10);camera.transform.LookAt(new Vector3(0,1,0));camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.035f,.04f,.055f);
         var rt=new RenderTexture(1280,720,24);camera.targetTexture=rt;
         Action<string> render=name=>{camera.Render();RenderTexture.active=rt;var texture=new Texture2D(1280,720,TextureFormat.RGB24,false);texture.ReadPixels(new Rect(0,0,1280,720),0,0);texture.Apply();File.WriteAllBytes("Logs/"+name+".png",texture.EncodeToPNG());UnityEngine.Object.DestroyImmediate(texture);RenderTexture.active=null;};
-        render("LaterNightsCubes");burrow.visual.SetActive(false);burrow.smoke.Simulate(1.2f,true,true);render("LaterNightsBurrowSmoke");
+        render("LaterNightsModels");burrow.visual.SetActive(false);burrow.smoke.Simulate(1.2f,true,true);render("LaterNightsBurrowSmoke");
         camera.targetTexture=null;rt.Release();UnityEngine.Object.DestroyImmediate(rt);
     }
     static void RenderTransitionCards()
