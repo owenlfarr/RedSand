@@ -52,7 +52,7 @@ public sealed partial class DrillSystem : NetworkBehaviour
     Image activityBar;
     Image activityFill;
     Image activityFlash;
-    AudioSource feedbackAudio;
+    AudioSource feedbackAudio, motorAudio;
     AudioClip generatedToggleSound;
     DrillSnapshot lastVisualState;
     bool hasVisualState;
@@ -87,6 +87,7 @@ public sealed partial class DrillSystem : NetworkBehaviour
         Relocation.OnValueChanged -= RelocationChanged;
         if (stockpile != null) stockpile.Changed -= StockpileChanged;
         elapsed = 0f;
+        StopDrillAudio();
         if (promptCanvas != null) promptCanvas.SetActive(false);
     }
     public override void OnDestroy()
@@ -140,6 +141,7 @@ public sealed partial class DrillSystem : NetworkBehaviour
         }
         if (!UpdateRelocationInteraction()) UpdateInteraction();
         UpdateFeedbackVisual();
+        UpdateDrillAudio();
     }
     void Commit(DrillSnapshot state)
     {
@@ -309,15 +311,6 @@ public sealed partial class DrillSystem : NetworkBehaviour
         flash.color = Color.clear;
         activityFlash = flash;
 
-        feedbackAudio = GetComponent<AudioSource>();
-        if (feedbackAudio == null)
-        {
-            feedbackAudio = gameObject.AddComponent<AudioSource>();
-        }
-
-        feedbackAudio.playOnAwake = false;
-        feedbackAudio.spatialBlend = 0.75f;
-        feedbackAudio.volume = 0.55f;
         feedbackBuilt = true;
     }
 
@@ -378,15 +371,59 @@ public sealed partial class DrillSystem : NetworkBehaviour
 
     void PlayToggleSound()
     {
-        EnsureFeedbackVisual();
-        if (feedbackAudio == null)
-        {
-            return;
-        }
-
+        if (!isActiveAndEnabled || NightTransition.BlocksGameplay) return;
+        if (feedbackAudio == null) feedbackAudio = CreateDrillSource("Drill switch", 0.16f, 15f);
+        feedbackAudio.transform.position = drillButton != null ? drillButton.position : transform.position;
         AudioClip clip = drillToggleSound != null ? drillToggleSound : GetGeneratedToggleSound();
         feedbackAudio.PlayOneShot(clip);
     }
+
+    AudioSource CreateDrillSource(string sourceName, float volume, float range)
+    {
+        var emitter = new GameObject(sourceName);
+        emitter.transform.SetParent(transform, false);
+        var source = emitter.AddComponent<AudioSource>();
+        source.playOnAwake = false;
+        source.spatialBlend = 1f;
+        source.dopplerLevel = 0f;
+        source.rolloffMode = AudioRolloffMode.Linear;
+        source.minDistance = 1.5f;
+        source.maxDistance = range;
+        source.volume = volume;
+        return source;
+    }
+
+    void UpdateDrillAudio()
+    {
+        bool active = (!Online || IsSpawned) && Current.Enabled && !PowerUnavailable &&
+            !RelocationBlocksDrilling && !NightTransition.BlocksGameplay;
+        if (!active)
+        {
+            if (motorAudio != null && motorAudio.isPlaying) motorAudio.Stop();
+            return;
+        }
+
+        if (motorAudio == null)
+        {
+            motorAudio = CreateDrillSource("Distant drill motor", 0.16f, 26f);
+            motorAudio.loop = true;
+            motorAudio.clip = Resources.Load<AudioClip>("DistantDrillMotor");
+        }
+
+        var deployment = CurrentRelocation;
+        motorAudio.transform.position = deployment.Stage == DrillRelocationStage.Deployed
+            ? deployment.Position + Vector3.up
+            : drillButton != null ? drillButton.position : transform.position;
+        if (motorAudio.clip != null && !motorAudio.isPlaying) motorAudio.Play();
+    }
+
+    void StopDrillAudio()
+    {
+        if (motorAudio != null) motorAudio.Stop();
+        if (feedbackAudio != null) feedbackAudio.Stop();
+    }
+
+    void OnDisable() => StopDrillAudio();
 
     AudioClip GetGeneratedToggleSound()
     {

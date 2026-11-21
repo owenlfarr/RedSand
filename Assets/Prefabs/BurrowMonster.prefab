@@ -102,8 +102,8 @@ MonoBehaviour:
   burrow: 1
   visual: {fileID: 1831399223844435090}
   smoke: {fileID: 1046107893864376327}
-  warningClip: {fileID: 0}
-  burrowingClip: {fileID: 0}
+  warningClip: {fileID: 8300000, guid: f05de661f6609d141b426c3fac141efa, type: 3}
+  burrowingClip: {fileID: 8300000, guid: 067fb54a61464e98a5a167dd649ec2c1, type: 3}
   speed: 18
   sightRange: 32
   Position:

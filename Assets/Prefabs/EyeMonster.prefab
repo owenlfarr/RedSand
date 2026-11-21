@@ -105,7 +105,7 @@ MonoBehaviour:
   roamSpeed: 10
   chaseSpeed: 15
   killDistance: 1.7
-  footstep: {fileID: 0}
+  footstep: {fileID: 8300000, guid: 4196b091726c4531a75fc8934407f4f4, type: 3}
   footstepNearDistance: 2
   footstepFarDistance: 35
   footstepVolume: 0.403

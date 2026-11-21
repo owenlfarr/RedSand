@@ -82,7 +82,7 @@ public sealed class SandStalker : NetworkBehaviour
             source.playOnAwake = false; source.spatialBlend = 1; source.dopplerLevel = 0;
             source.minDistance = 3; source.maxDistance = 48; source.rolloffMode = AudioRolloffMode.Linear;
         }
-        warningSource.volume = .36f; diggingSource.volume = .38f; diggingSource.loop = true;
+        warningSource.volume = .36f; diggingSource.volume = .30f; diggingSource.loop = true;
         if (warningClip == null) warningClip = generatedWarning = MakeCue(false);
         if (burrowingClip == null) burrowingClip = generatedDigging = MakeCue(true);
         diggingSource.clip = burrowingClip;
@@ -402,8 +402,10 @@ public sealed class SandStalker : NetworkBehaviour
         if (Online && seenCue != Cue.Value) { seenCue = Cue.Value; PlayWarning(); }
         bool underground = burrow && phase == Phase.Chasing;
         if (smoke != null) { if (underground && !smoke.isPlaying) smoke.Play(); else if (!underground && smoke.isPlaying) smoke.Stop(); }
-        if (underground && !diggingSource.isPlaying) diggingSource.Play();
-        else if (!underground && diggingSource.isPlaying) diggingSource.Stop();
+        bool audibleDigging = underground && !NightTransition.BlocksGameplay &&
+            !PlayerDeathSpectator.SuppressLocalMonsterFootsteps;
+        if (audibleDigging && !diggingSource.isPlaying) diggingSource.Play();
+        else if (!audibleDigging && diggingSource.isPlaying) diggingSource.Stop();
     }
     void StopPresentation() { if (warningSource != null) warningSource.Stop(); if (diggingSource != null) diggingSource.Stop(); if (smoke != null) smoke.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear); }
     void OnDisable() => StopPresentation();

@@ -1314,7 +1314,7 @@ MonoBehaviour:
   stillSeconds: {x: 5, y: 10}
   respawnSeconds: 45
   staticFadeSeconds: 2
-  spottedSound: {fileID: 0}
+  spottedSound: {fileID: 8300000, guid: 0bab9a16f5d7753429a1e5b8e9c4309e, type: 3}
   spottedVolume: 0.12
   visual: {fileID: 127848944}
   deathJumpscareImage: {fileID: 2800000, guid: 7fda5894ff49aa4458f15a7d76d33b87, type: 3}
@@ -36001,7 +36001,7 @@ MonoBehaviour:
   roamSpeed: 10
   chaseSpeed: 15
   killDistance: 1.7
-  footstep: {fileID: 0}
+  footstep: {fileID: 8300000, guid: 4196b091726c4531a75fc8934407f4f4, type: 3}
   footstepNearDistance: 2
   footstepFarDistance: 35
   footstepVolume: 0.403

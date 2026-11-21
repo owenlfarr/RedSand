@@ -156,6 +156,7 @@ public class PlayerController : NetworkBehaviour
     private void OnDisable()
     {
         SceneManager.sceneLoaded -= OnSceneLoaded;
+        StopNightAmbience();
     }
 
     public override void OnNetworkSpawn()
@@ -167,6 +168,7 @@ public class PlayerController : NetworkBehaviour
     private void Update()
     {
         EnforceCursorState();
+        UpdateNightAmbience();
         if (NightTransition.BlocksGameplay) return;
         RecoverFromMapFall();
         if (PlayerSettingsUI.IsGameMenuOpen && movementState != null && IsSpawned && IsOwner)
@@ -183,6 +185,73 @@ public class PlayerController : NetworkBehaviour
         HandleMovement();
         HandleJump();
         HandleSprint();
+    }
+
+    private AudioSource woodAmbience, bunkerVentilation;
+    private float nextWoodCreak;
+
+    private void UpdateNightAmbience()
+    {
+        var network = NetworkManager.Singleton;
+        bool online = network != null && network.IsListening;
+        if ((online && (!IsSpawned || !IsOwner || network.LocalClient?.PlayerObject != NetworkObject)) ||
+            !NightTransition.IsNightScene(SceneManager.GetActiveScene().name) ||
+            NightTransition.BlocksGameplay || PlayerDeathSpectator.SuppressLocalMonsterFootsteps)
+        {
+            StopNightAmbience();
+            return;
+        }
+
+        UpdateBunkerVentilation();
+        if (nextWoodCreak == 0f)
+            nextWoodCreak = Time.time + Random.Range(25f, 50f);
+        if (Time.time < nextWoodCreak)
+            return;
+
+        if (woodAmbience == null)
+        {
+            woodAmbience = gameObject.AddComponent<AudioSource>();
+            woodAmbience.playOnAwake = false;
+            woodAmbience.spatialBlend = 0f;
+            woodAmbience.volume = 0.16f;
+            woodAmbience.clip = Resources.Load<AudioClip>("OccasionalWoodCreak");
+        }
+
+        if (woodAmbience.clip != null)
+            woodAmbience.Play();
+
+        float length = woodAmbience.clip != null ? woodAmbience.clip.length : 0f;
+        nextWoodCreak = Time.time + length + Random.Range(45f, 105f);
+    }
+
+    private void UpdateBunkerVentilation()
+    {
+        bool poweredBunker = oxygenSystem != null && oxygenSystem.IsInBunker() &&
+            (PowerSystem.Instance == null || !PowerSystem.Instance.IsPowerOut);
+        if (!poweredBunker)
+        {
+            if (bunkerVentilation != null && bunkerVentilation.isPlaying) bunkerVentilation.Stop();
+            return;
+        }
+
+        if (bunkerVentilation == null)
+        {
+            bunkerVentilation = gameObject.AddComponent<AudioSource>();
+            bunkerVentilation.playOnAwake = false;
+            bunkerVentilation.spatialBlend = 0f;
+            bunkerVentilation.loop = true;
+            bunkerVentilation.volume = 0.19f;
+            bunkerVentilation.clip = Resources.Load<AudioClip>("BunkerVentilation");
+        }
+        if (bunkerVentilation.clip != null && !bunkerVentilation.isPlaying) bunkerVentilation.Play();
+    }
+
+    private void StopNightAmbience()
+    {
+        if (bunkerVentilation != null && bunkerVentilation.isPlaying) bunkerVentilation.Stop();
+        if (woodAmbience != null && woodAmbience.isPlaying)
+            woodAmbience.Stop();
+        nextWoodCreak = 0f;
     }
 
     PlayerAnimationSnapshot localAnimation;
@@ -317,6 +386,7 @@ public class PlayerController : NetworkBehaviour
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         ApplyLocalOwnershipPresentation();
+        StopNightAmbience();
     }
 
     void HandleGroundCheck()

@@ -20,7 +20,7 @@ public sealed class BlindLungeMonster : NetworkBehaviour
     AudioSource heartbeat;
     AudioClip beat,impact;
     AudioSource lungeAudio;
-    AudioClip generatedLunge;
+    AudioClip generatedLunge, clawStrike;
     readonly YellerPursuit yeller=new YellerPursuit();
     readonly TerrainRockRoute roamRoute=new TerrainRockRoute();
     readonly System.Random roamRandom=new System.Random();
@@ -169,7 +169,14 @@ public sealed class BlindLungeMonster : NetworkBehaviour
         return direction*roamSpeed*Time.deltaTime;
     }
     [ClientRpc]void LungeSoundClientRpc()=>PlayLungeSound();
-    void PlayLungeSound(){LocalLungeSounds++;if(lungeAudio!=null&&lungeSound!=null)lungeAudio.PlayOneShot(lungeSound);}
+    void PlayLungeSound()
+    {
+        LocalLungeSounds++;
+        if (lungeAudio == null) return;
+        if (lungeSound != null) lungeAudio.PlayOneShot(lungeSound);
+        if (clawStrike == null) clawStrike = Resources.Load<AudioClip>("BlindClawStrike");
+        if (clawStrike != null) lungeAudio.PlayOneShot(clawStrike, 0.28f);
+    }
     void SnapToGround(){
         foreach(var t in Terrain.activeTerrains){var start=t.transform.position;var size=t.terrainData.size;Vector3 pos=transform.position;if(pos.x<start.x||pos.x>start.x+size.x||pos.z<start.z||pos.z>start.z+size.z)continue;
             bool enabled=motor.enabled;motor.enabled=false;pos.y=t.SampleHeight(pos)+start.y+.05f;transform.position=pos;motor.enabled=enabled;break;}

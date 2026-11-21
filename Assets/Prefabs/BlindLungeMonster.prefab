@@ -108,7 +108,7 @@ MonoBehaviour:
   roamSpeed: 2
   roamRadius: 25
   searchRadius: 8
-  lungeSound: {fileID: 0}
+  lungeSound: {fileID: 8300000, guid: b997a8e49c3cf58498ab7dbc3749f84b, type: 3}
   Position:
     m_InternalValue: {x: 0, y: 0, z: 0}
   Yaw:
