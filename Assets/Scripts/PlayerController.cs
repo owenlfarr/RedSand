@@ -256,6 +256,8 @@ public class PlayerController : NetworkBehaviour
 
     PlayerAnimationSnapshot localAnimation;
     bool animationTakeoff;
+    private const float FallAnimationDelay = 0.15f;
+    private float lastAnimationGroundContact = float.NegativeInfinity;
     public PlayerAnimationSnapshot LocalAnimation=>localAnimation;
     void PublishAnimation()
     {
@@ -265,14 +267,23 @@ public class PlayerController : NetworkBehaviour
         bool dead=oxygenSystem!=null&&oxygenSystem.IsDead();
         bool suppressed=dead||NightTransition.BlocksGameplay||(movementState!=null&&movementState.IsSpawned&&!movementState.MovementEnabled.Value);
         double now=online?NetworkManager.Singleton.ServerTime.Time:Time.realtimeSinceStartupAsDouble;
-        bool airborne=!suppressed&&(!controller.isGrounded||velocity.y>0);
+        bool grounded = controller.isGrounded && velocity.y <= 0f;
+        if (suppressed)
+            lastAnimationGroundContact = float.NegativeInfinity;
+        else if (grounded)
+            lastAnimationGroundContact = Time.time;
+
+        // Downhill movement can briefly lose contact between steps.
+        bool airborne = !suppressed && !grounded &&
+            (animationTakeoff || localAnimation.Airborne ||
+             Time.time - lastAnimationGroundContact >= FallAnimationDelay);
         if(airborne&&!localAnimation.Airborne){localAnimation.JumpSequence++;localAnimation.JumpedAt=now;localAnimation.LandedAt=0;localAnimation.Takeoff=animationTakeoff;}
         if(!airborne&&localAnimation.Airborne)localAnimation.LandedAt=now;
         localAnimation.Airborne=airborne;localAnimation.Suppressed=suppressed;
         localAnimation.Move=suppressed?Vector2.zero:Vector2.ClampMagnitude(GetMoveInput(),1);
         localAnimation.Sprint=!suppressed&&IsSprinting();
         animationTakeoff=false;
-        if(online&&movementState!=null&&movementState.IsSpawned){movementState.Animation.Value=localAnimation;movementState.IsGrounded.Value=!airborne;}
+        if(online&&movementState!=null&&movementState.IsSpawned){movementState.Animation.Value=localAnimation;movementState.IsGrounded.Value=suppressed||grounded;}
     }
 
     private void EnforceCursorState()
