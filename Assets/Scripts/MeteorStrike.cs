@@ -14,6 +14,12 @@ public sealed class MeteorStrike : MonoBehaviour
     public GameObject meteorite;
     const string State = "RedSand.Meteor.State", Sync = "RedSand.Meteor.Sync";
     public static bool SupportsScene(string scene) => string.Equals(scene, "Night 3", System.StringComparison.OrdinalIgnoreCase);
+    internal static bool IsFlyingIn(UnityEngine.SceneManagement.Scene scene)
+    {
+        foreach (var meteor in FindObjectsByType<MeteorStrike>(FindObjectsSortMode.None))
+            if (meteor.gameObject.scene == scene && meteor.flying) return true;
+        return false;
+    }
     NetworkManager manager;
     CustomMessagingManager messages;
     AudioSource audioSource;
@@ -90,7 +96,8 @@ public sealed class MeteorStrike : MonoBehaviour
     void TickNightEvent()
     {
         var online = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
-        if (!SupportsScene(gameObject.scene.name) || hasState || (online && (manager == null || !manager.IsServer))) return;
+        if (!SupportsScene(gameObject.scene.name) || hasState || NightTimeManager.Instance?.WeatherReserved == true ||
+            (online && (manager == null || !manager.IsServer))) return;
         var power = PowerSystem.Instance;
         if (NightTransition.BlocksGameplay || power == null || power.gameObject.scene != gameObject.scene || !power.OpeningOutageApplied)
         {

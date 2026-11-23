@@ -17,11 +17,16 @@ namespace Networking
         ILobbyDirectoryBackend backend;
         LobbyAdvertisement advertisement;
         GameObject canvasObject, backdrop, dialog, browseButtonObject, rowsRoot, hostStatusObject, loadingPanel;
-        TMP_Text notice, hostStatus, visibilityDescription;
-        Button publicButton, privateButton, refreshButton, createButton;
+        TMP_Text notice, hostStatus, visibilityDescription, serverCount, resultsTitle, resultsDetail;
+        Image loadingSweep;
+        bool hasServerResults, hasLoadedDirectory, checkingInitialEmpty;
+        Button browseButton, publicButton, privateButton, refreshButton, createButton;
         readonly List<Button> rowButtons = new List<Button>();
         bool selectedPublic, requestedPublic, browserOpen, querying, joining, ticking, publishing;
-        int viewVersion, lastCount;
+        int viewVersion, lastCount, queryFailures;
+        int displayedCount = -1;
+        bool displayedPublic;
+        string displayedWarning;
         string lastName, relayCode, warning;
         float nextRefresh, nextHostUpdate, nextHeartbeat;
         public string ListingId => advertisement?.Id;
@@ -66,12 +71,10 @@ namespace Networking
             var network = NetworkManager.Singleton;
             bool connected = network != null && network.IsListening;
             browseButtonObject.SetActive(menu && !connected && !owner.IsSettingsOpen);
-            browseButtonObject.GetComponent<Button>().interactable = !owner.PartyBusy;
+            browseButton.interactable = !owner.PartyBusy;
             bool host = connected && network.IsHost && !owner.MatchStarted && menu;
             hostStatusObject.SetActive(host);
-            if (host)
-                hostStatus.text = (IsPubliclyListed ? "PUBLIC LOBBY" : "PRIVATE / INVITE CODE") + "   " + network.ConnectedClientsIds.Count + "/" + RelayPartyManager.LobbyPlayerLimit +
-                    (string.IsNullOrEmpty(warning) ? "" : "\n" + warning);
+            if (host) UpdateHostStatus(network.ConnectedClientsIds.Count);
             if (!host && requestedPublic && !publishing)
             {
                 requestedPublic = false;
@@ -80,14 +83,31 @@ namespace Networking
             if (host && requestedPublic && !publishing && !ticking)
             {
                 int count = network.ConnectedClientsIds.Count;
-                if (Time.unscaledTime >= nextHostUpdate && (count != lastCount || lastName != owner.LocalDisplayName))
-                    _ = UpdateHost(count);
                 if (Time.unscaledTime >= nextHeartbeat) _ = Heartbeat();
+                else if (Time.unscaledTime >= nextHostUpdate && (count != lastCount || lastName != owner.LocalDisplayName))
+                    _ = UpdateHost(count);
             }
             if (browserOpen && !joining && !querying && Time.unscaledTime >= nextRefresh) _ = Refresh();
-            if (refreshButton != null) refreshButton.interactable = !querying && !joining && Time.unscaledTime >= nextRefresh - 4f;
+            if (refreshButton != null) refreshButton.interactable = CanRefreshManually;
+            if (loadingSweep != null && loadingSweep.gameObject.activeInHierarchy)
+            {
+                var rect = loadingSweep.rectTransform;
+                rect.anchoredPosition = new Vector2(Mathf.Lerp(-103f, 103f, Mathf.PingPong(Time.unscaledTime * 0.9f, 1f)), 0f);
+            }
             if (createButton != null) createButton.interactable = !owner.PartyBusy;
             if (Input.GetKeyDown(KeyCode.Escape) && backdrop.activeSelf) Close();
+        }
+
+        void UpdateHostStatus(int count)
+        {
+            bool isPublic = IsPubliclyListed;
+            if (displayedCount == count && displayedPublic == isPublic && displayedWarning == warning) return;
+
+            displayedCount = count;
+            displayedPublic = isPublic;
+            displayedWarning = warning;
+            hostStatus.text = (isPublic ? "PUBLIC LOBBY" : "PRIVATE / INVITE CODE") + "   " + count + "/" + RelayPartyManager.LobbyPlayerLimit +
+                (string.IsNullOrEmpty(warning) ? "" : "\n" + warning);
         }
 
         public async Task HostReady(bool isPublic, string code, string displayName)
@@ -114,10 +134,11 @@ namespace Networking
             nextHostUpdate = Time.unscaledTime + 2f;
             try
             {
-                if (await advertisement.Update(owner.LocalDisplayName, relayCode, Compatibility, count))
+                string displayName = owner.LocalDisplayName;
+                if (await advertisement.Update(displayName, relayCode, Compatibility, count))
                 {
                     lastCount = count;
-                    lastName = owner.LocalDisplayName;
+                    lastName = displayName;
                     warning = null;
                 }
                 else warning = "Lobby list update delayed. Invite code still works.";
@@ -185,28 +206,71 @@ namespace Networking
             Close();
             backdrop.SetActive(true);
             browserOpen = true;
-            dialog = Panel(backdrop.transform, "Public lobby browser", new Vector2(960f, 760f), Vector2.zero);
-            Frame(dialog.transform, 960f, 760f);
-            Caption(dialog.transform, "MISSION CONTROL / PUBLIC NETWORK", new Vector2(-100f, 330f), new Vector2(660f, 24f));
-            var title = Text(dialog.transform, "FIND YOUR CREW", 36f, new Vector2(-100f, 278f), new Vector2(660f, 54f));
+            const float width = 1120f;
+            const float height = 766f;
+            dialog = Panel(backdrop.transform, "Public lobby browser", new Vector2(width, height), Vector2.zero);
+            Frame(dialog.transform, width, height);
+            var chrome = dialog.transform;
+            Rule(chrome, "Header surface", new Vector2(1118f, 145f), new Vector2(0f, 308f), HeaderSurface);
+            Rule(chrome, "Title accent", new Vector2(4f, 52f), new Vector2(-517f, 302f), Signal);
+            var title = Text(chrome, "Server browser", 48f, new Vector2(-167f, 314f), new Vector2(668f, 62f));
             title.alignment = TextAlignmentOptions.MidlineLeft;
-            Button(dialog.transform, "CLOSE", new Vector2(362f, 303f), new Vector2(148f, 44f), Close);
-            Caption(dialog.transform, "LOBBY HOST", new Vector2(-206f, 214f), new Vector2(450f, 30f));
-            Caption(dialog.transform, "CREW", new Vector2(183f, 214f), new Vector2(110f, 30f));
-            Rule(dialog.transform, "Column rule", new Vector2(872f, 1f), new Vector2(0f, 188f), Border);
+            Caption(chrome, "PUBLIC CO-OP LOBBIES", new Vector2(-240f, 268f), new Vector2(522f, 26f));
+            Button(chrome, "Close", new Vector2(449f, 318f), new Vector2(138f, 43f), Close);
+            serverCount = Text(chrome, "", 16f, new Vector2(382f, 267f), new Vector2(272f, 28f));
+            serverCount.alignment = TextAlignmentOptions.MidlineRight;
+            serverCount.color = Signal;
+            Rule(chrome, "List surface", new Vector2(1040f, 468f), new Vector2(0f, -8f), ListSurface);
+            Rule(chrome, "Column surface", new Vector2(1040f, 40f), new Vector2(0f, 206f), HeaderSurface);
+            Caption(chrome, "HOST", new Vector2(-268f, 206f), new Vector2(432f, 30f));
+            Caption(chrome, "CREW", new Vector2(212f, 206f), new Vector2(152f, 30f));
+            Rule(chrome, "Column rule", new Vector2(1040f, 1f), new Vector2(0f, 186f), Border);
             rowsRoot = new GameObject("Lobby rows", typeof(RectTransform));
-            rowsRoot.transform.SetParent(dialog.transform, false);
-            rowsRoot.GetComponent<RectTransform>().sizeDelta = new Vector2(872f, 420f);
-            Rule(dialog.transform, "Footer rule", new Vector2(872f, 1f), new Vector2(0f, -250f), Border);
-            notice = Text(dialog.transform, "Finding public lobbies...", 17f, new Vector2(-118f, -298f), new Vector2(636f, 64f));
+            rowsRoot.transform.SetParent(chrome, false);
+            rowsRoot.GetComponent<RectTransform>().sizeDelta = new Vector2(1040f, 420f);
+            Rule(chrome, "Footer surface", new Vector2(1118f, 86f), new Vector2(0f, -339f), HeaderSurface);
+            Rule(chrome, "Footer rule", new Vector2(1118f, 1f), new Vector2(0f, -296f), Border);
+            notice = Text(chrome, "Invite codes can be entered from the main menu.", 17f, new Vector2(-142f, -339f), new Vector2(752f, 60f));
             notice.alignment = TextAlignmentOptions.MidlineLeft;
             notice.color = Muted;
-            refreshButton = Button(dialog.transform, "REFRESH", new Vector2(330f, -299f), new Vector2(212f, 50f), () => _ = Refresh());
-            refreshButton.GetComponent<Image>().color = Selected;
-            loadingPanel = Panel(dialog.transform, "Connecting to lobby services", new Vector2(880f, 440f), new Vector2(0f, -20f));
-            Text(loadingPanel.transform, "CONNECTING...\nLoading public servers", 28f, Vector2.zero, new Vector2(800f, 150f));
+            refreshButton = Button(chrome, "Refresh", new Vector2(426f, -339f), new Vector2(188f, 46f), () => _ = RefreshFromButton());
+            refreshButton.interactable = false;
+            loadingPanel = new GameObject("Server list status", typeof(RectTransform));
+            loadingPanel.transform.SetParent(chrome, false);
+            resultsTitle = Text(loadingPanel.transform, "", 34f, new Vector2(0f, 24f), new Vector2(900f, 52f));
+            resultsDetail = Text(loadingPanel.transform, "", 17f, new Vector2(0f, -26f), new Vector2(900f, 38f));
+            resultsDetail.color = Muted;
+            var track = Panel(loadingPanel.transform, "Loading track", new Vector2(250f, 4f), new Vector2(0f, -67f));
+            track.GetComponent<Image>().color = CapacityTrack;
+            track.GetComponent<Image>().raycastTarget = false;
+            loadingSweep = Panel(track.transform, "Loading sweep", new Vector2(44f, 4f), Vector2.zero).GetComponent<Image>();
+            loadingSweep.color = Signal;
+            loadingSweep.raycastTarget = false;
+            hasServerResults = false;
+            checkingInitialEmpty = false;
+            queryFailures = 0;
             nextRefresh = 0f;
+            ShowListStatus("Loading servers…", "Connecting to the public lobby directory.", true);
             _ = Refresh();
+        }
+
+        bool CanRefreshManually => hasServerResults && !querying && !joining &&
+            queryFailures == 0 && Time.unscaledTime >= nextRefresh - 4f;
+
+        void ShowListStatus(string title, string detail, bool loading)
+        {
+            resultsTitle.text = title;
+            resultsDetail.text = detail;
+            loadingSweep.transform.parent.gameObject.SetActive(loading);
+            loadingPanel.SetActive(true);
+        }
+
+        Task RefreshFromButton()
+        {
+            if (!CanRefreshManually) return Task.CompletedTask;
+
+            nextRefresh = 0f;
+            return Refresh();
         }
 
         public async Task Refresh()
@@ -215,31 +279,54 @@ namespace Networking
             querying = true;
             int ticket = viewVersion;
             nextRefresh = Time.unscaledTime + 5f;
+            refreshButton.interactable = false;
+            if (!hasServerResults)
+                ShowListStatus("Loading servers…", "Connecting to the public lobby directory.", true);
             try
             {
                 if (!await owner.PrepareLobbyServicesAsync()) throw new Exception("Services unavailable");
+                if (ticket != viewVersion || !browserOpen || this == null) return;
                 QueryResponse response = await backend.Query(LobbyAdvertisement.QueryOptions(Compatibility));
                 if (ticket != viewVersion || !browserOpen || this == null) return;
+                queryFailures = 0;
                 var waiting = response.Results.FindAll(lobby => LobbyAdvertisement.IsWaiting(lobby, Compatibility));
+                if (!hasLoadedDirectory && !checkingInitialEmpty && waiting.Count == 0)
+                {
+                    checkingInitialEmpty = true;
+                    nextRefresh = Time.unscaledTime + 5f;
+                    ShowListStatus("Loading servers…", "Checking again for public lobbies.", true);
+                    return;
+                }
+                hasServerResults = true;
+                hasLoadedDirectory = true;
                 waiting.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
                 ClearRows();
-                for (int i = 0; i < Mathf.Min(6, waiting.Count); i++) AddRow(waiting[i], i);
-                notice.text = waiting.Count == 0 ? "No public lobbies yet. You can host one!" : "Invite codes also work from the main menu.";
+                int visibleCount = Mathf.Min(6, waiting.Count);
+                for (int i = 0; i < visibleCount; i++) AddRow(waiting[i], i);
+                serverCount.text = visibleCount < waiting.Count ? $"{visibleCount} OF {waiting.Count} SERVERS" :
+                    waiting.Count == 1 ? "1 SERVER" : $"{waiting.Count} SERVERS";
+                notice.text = "Invite codes can be entered from the main menu.";
+                if (waiting.Count == 0)
+                    ShowListStatus("No public servers", "You can host a public lobby from the main menu.", false);
+                else
+                    loadingPanel.SetActive(false);
             }
             catch (Exception exception)
             {
                 if (ticket == viewVersion && browserOpen && notice != null)
                 {
-                    ClearRows();
-                    notice.text = "Public lobbies are unavailable. Try Refresh.";
+                    queryFailures = Mathf.Min(queryFailures + 1, 3);
+                    int retrySeconds = 5 * (1 << queryFailures);
+                    nextRefresh = Time.unscaledTime + retrySeconds;
+                    string message = $"Lobby directory unavailable. Retrying in {retrySeconds}s.";
+                    if (!hasServerResults)
+                        ShowListStatus("Loading servers…", message, true);
+                    else
+                        notice.text = message;
                 }
                 Debug.LogWarning("[Lobby Browser] Query failed: " + exception.Message);
             }
-            finally
-            {
-                querying = false;
-                if (ticket == viewVersion && loadingPanel != null) loadingPanel.SetActive(false);
-            }
+            finally { querying = false; }
         }
 
         public async Task JoinListed(string id)
@@ -252,6 +339,7 @@ namespace Networking
             try
             {
                 if (!await owner.PrepareLobbyServicesAsync()) throw new Exception("Services unavailable");
+                if (ticket != viewVersion || this == null || owner == null) return;
                 // Re-read immediately before joining: cached rows can be full/closed since Refresh.
                 Lobby lobby = await backend.Get(id);
                 if (ticket != viewVersion || this == null || owner == null) return;
@@ -266,24 +354,44 @@ namespace Networking
             }
             catch (Exception exception)
             {
-                if (notice != null) notice.text = "That lobby is no longer available. Try Refresh.";
+                if (ticket == viewVersion && notice != null) notice.text = "That lobby is no longer available. Try Refresh.";
                 Debug.LogWarning("[Lobby Browser] Join failed: " + exception.Message);
             }
-            finally { joining = false; nextRefresh = Mathf.Min(nextRefresh, Time.unscaledTime + 1f); }
+            finally
+            {
+                joining = false;
+                if (ticket == viewVersion && browserOpen)
+                    nextRefresh = Mathf.Min(nextRefresh, Time.unscaledTime + 1f);
+            }
         }
 
         void AddRow(Lobby lobby, int index)
         {
-            GameObject row = Panel(rowsRoot.transform, "Lobby " + index, new Vector2(872f, 62f), new Vector2(0f, 145f - index * 70f));
-            row.GetComponent<Image>().color = Surface;
-            Rule(row.transform, "Signal", new Vector2(3f, 24f), new Vector2(-434f, 0f), Selected);
-            var name = Text(row.transform, lobby.Name, 20f, new Vector2(-175f, 0f), new Vector2(470f, 46f));
-            name.alignment = TextAlignmentOptions.MidlineLeft;
-            name.overflowMode = TextOverflowModes.Ellipsis;
-            Text(row.transform, LobbyAdvertisement.Connected(lobby) + "/" + lobby.MaxPlayers, 20f, new Vector2(183f, 0f), new Vector2(110f, 45f));
+            GameObject row = Panel(rowsRoot.transform, "Lobby " + index, new Vector2(1016f, 57f), new Vector2(0f, 147f - index * 66f));
+            var background = row.GetComponent<Image>();
+            background.color = index % 2 == 0 ? RowSurface : AlternateRow;
+            background.raycastTarget = false;
             bool room = LobbyAdvertisement.IsJoinable(lobby, Compatibility);
-            var join = Button(row.transform, room ? "JOIN" : "FULL", new Vector2(350f, 0f), new Vector2(146f, 42f), () => _ = JoinListed(lobby.Id));
-            join.GetComponent<Image>().color = Selected;
+            Rule(row.transform, "Lobby availability", new Vector2(3f, 29f), new Vector2(-492f, 0f), room ? Signal : Border);
+            var name = Text(row.transform, lobby.Name, 22f, new Vector2(-174f, 0f), new Vector2(624f, 44f));
+            name.alignment = TextAlignmentOptions.MidlineLeft;
+            name.textWrappingMode = TextWrappingModes.NoWrap;
+            name.overflowMode = TextOverflowModes.Ellipsis;
+            int connected = LobbyAdvertisement.Connected(lobby);
+            var capacity = Text(row.transform, connected + " / " + lobby.MaxPlayers, 18f, new Vector2(179f, 1f), new Vector2(84f, 38f));
+            capacity.alignment = TextAlignmentOptions.MidlineLeft;
+            const float trackWidth = 76f;
+            const float trackCenter = 260f;
+            Rule(row.transform, "Crew capacity", new Vector2(trackWidth, 4f), new Vector2(trackCenter, 0f), CapacityTrack);
+            float filled = trackWidth * Mathf.Clamp01((float)connected / Mathf.Max(1, lobby.MaxPlayers));
+            Rule(row.transform, "Occupied slots", new Vector2(filled, 4f),
+                new Vector2(trackCenter - (trackWidth - filled) * 0.5f, 0f), room ? Signal : Muted);
+            var join = Button(row.transform, room ? "Join" : "Full", new Vector2(415f, 0f), new Vector2(152f, 37f), () => _ = JoinListed(lobby.Id));
+            var colors = join.colors;
+            colors.disabledColor = Color.white;
+            join.colors = colors;
+            join.GetComponent<Image>().color = room ? Signal : CapacityTrack;
+            join.GetComponentInChildren<TMP_Text>().color = room ? ListSurface : Muted;
             join.interactable = room;
             rowButtons.Add(join);
         }
@@ -301,6 +409,7 @@ namespace Networking
             if (dialog != null) { dialog.SetActive(false); Destroy(dialog); }
             dialog = null;
             loadingPanel = null;
+            loadingSweep = null;
             notice = null;
             refreshButton = null;
             createButton = null;
@@ -321,6 +430,7 @@ namespace Networking
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             scaler.matchWidthOrHeight = 0.5f;
             var browse = Button(canvasObject.transform, "SERVER BROWSER", Vector2.zero, new Vector2(440f, 46f), ShowBrowser);
+            browseButton = browse;
             browseButtonObject = browse.gameObject;
             var rect = browse.GetComponent<RectTransform>();
             rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
@@ -330,6 +440,7 @@ namespace Networking
             browseLabel.rectTransform.sizeDelta = new Vector2(392f, 46f);
             browseLabel.fontSize = 18f;
             Rule(browse.transform, "Accent", new Vector2(3f, 22f), new Vector2(-218f, 0f), Selected);
+            displayedCount = -1;
             hostStatus = Text(canvasObject.transform, "", 19f, Vector2.zero, new Vector2(670f, 74f));
             hostStatusObject = hostStatus.gameObject;
             hostStatus.rectTransform.anchorMin = hostStatus.rectTransform.anchorMax = new Vector2(1f, 0f);
@@ -345,6 +456,12 @@ namespace Networking
         }
 
         static readonly Color Surface = new Color(0.068f, 0.079f, 0.093f, 0.98f);
+        static readonly Color HeaderSurface = new Color32(38, 29, 28, 255);
+        static readonly Color ListSurface = new Color32(18, 19, 21, 255);
+        static readonly Color RowSurface = new Color32(35, 32, 33, 255);
+        static readonly Color AlternateRow = new Color32(43, 37, 36, 255);
+        static readonly Color CapacityTrack = new Color32(71, 59, 56, 255);
+        static readonly Color Signal = new Color32(255, 144, 98, 255);
         static readonly Color Selected = new Color(0.82f, 0.25f, 0.12f, 1f);
         static readonly Color Border = new Color(0.25f, 0.27f, 0.28f, 1f);
         static readonly Color Muted = new Color(0.65f, 0.67f, 0.65f, 1f);

@@ -421,6 +421,18 @@ public class PlayerController : NetworkBehaviour
         }
     }
 
+    private Vector3 weatherLaunch;
+
+    internal void ApplyWeatherLaunch(Vector3 impulse)
+    {
+        if (IsSpawned && !IsOwner || controller == null || !controller.enabled ||
+            !NightTimeManager.WeatherExposed(this)) return;
+        weatherLaunch = Vector3.ProjectOnPlane(impulse, Vector3.up);
+        velocity.y = Mathf.Max(velocity.y, impulse.y);
+        controller.Move(Vector3.up * .35f);
+        animationTakeoff = true;
+    }
+
     void HandleMovement()
     {
         float horizontal = Input.GetAxis("Horizontal");
@@ -430,7 +442,9 @@ public class PlayerController : NetworkBehaviour
 
         float currentSpeed = (Input.GetKey(KeyCode.LeftShift) && canSprint && sprintEnergy > 0) ? sprintSpeed : walkSpeed;
 
-        controller.Move(move * currentSpeed * Time.deltaTime);
+        var wind = NightTimeManager.Instance != null ? NightTimeManager.Instance.WeatherWind(this) : Vector3.zero;
+        controller.Move((move * currentSpeed + wind + weatherLaunch) * Time.deltaTime);
+        weatherLaunch = Vector3.MoveTowards(weatherLaunch, Vector3.zero, Time.deltaTime * 7f);
 
         velocity.y += gravity * Time.deltaTime;
         controller.Move(velocity * Time.deltaTime);

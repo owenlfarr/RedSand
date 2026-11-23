@@ -364,7 +364,8 @@ public class RadarSystem : NetworkBehaviour
         GameObject[] monsters = GameObject.FindGameObjectsWithTag(monsterTag);
         Debug.Log($"<color=cyan>[Radar]</color> Found {monsters.Length} enemies");
 
-        if (monsters.Length == 0)
+        bool staticStorm = NightTimeManager.Instance?.WeatherActive(NightWeather.StaticStorm) == true;
+        if (monsters.Length == 0 && !staticStorm)
         {
             lastRadarResult = "No threats detected.";
             DisplayRadarResults(lastRadarResult);
@@ -417,6 +418,14 @@ public class RadarSystem : NetworkBehaviour
             });
         }
 
+        if (staticStorm)
+        {
+            monsterDistances.Add(new MonsterDistanceInfo
+            {
+                monsterName = "Unconfirmed Echo",
+                distance = UnityEngine.Random.Range(22f, 110f)
+            });
+        }
         monsterDistances = monsterDistances.OrderBy(m => m.isNeutralized ? float.MaxValue : m.distance).ToList();
 
         string resultsText = $"<b>LOCATOR SCAN COMPLETE</b>\n\n";

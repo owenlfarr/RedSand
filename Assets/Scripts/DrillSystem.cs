@@ -100,6 +100,12 @@ public sealed partial class DrillSystem : NetworkBehaviour
     }
     void Start()
     {
+        if (!Online && NightTransition.Instance.OfflineStockpileDestination == gameObject.scene.name)
+        {
+            var transition = NightTransition.Instance;
+            offline = transition.OfflineStockpile;
+            transition.OfflineStockpileDestination = null;
+        }
         EnsureFeedbackVisual();
         RefreshScreen();
     }
@@ -160,6 +166,14 @@ public sealed partial class DrillSystem : NetworkBehaviour
         if(Online)return stockpile!=null && stockpile.TrySpendMetal(amount);
         var state=offline;state.Metal-=amount;Commit(state);return true;
     }
+    internal void AwardWeatherPlasma()
+    {
+        if (!Authority) return;
+        var state = Current;
+        if (state.Plasma == int.MaxValue) return;
+        state.Plasma++;
+        Commit(state);
+    }
     public void StopDrilling()
     {
         if (!Authority) return;
@@ -192,7 +206,7 @@ public sealed partial class DrillSystem : NetworkBehaviour
     }
     void SetEnabled(bool enabled)
     {
-        if (!Authority || (enabled && (PowerUnavailable || RelocationBlocksDrilling))) return;
+        if (!Authority || (enabled && (PowerUnavailable || RelocationBlocksDrilling || NightTransition.BlocksGameplay))) return;
         var state = Current;
         if (state.Enabled == enabled) return;
         state.Enabled = enabled;

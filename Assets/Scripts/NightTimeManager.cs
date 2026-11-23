@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using Unity.Netcode;
 
-public class NightTimeManager : NetworkBehaviour
+public partial class NightTimeManager : NetworkBehaviour
 {
     public static NightTimeManager Instance { get; private set; }
 
@@ -85,10 +85,32 @@ public class NightTimeManager : NetworkBehaviour
     }
 
     public NetworkVariable<double> PAScreechEndsAt = new NetworkVariable<double>();
+    internal readonly NetworkVariable<byte> ReceiverPhase = new NetworkVariable<byte>();
+    internal readonly NetworkVariable<Vector3> ReceiverPosition = new NetworkVariable<Vector3>();
+    internal readonly NetworkVariable<float> ReceiverYaw = new NetworkVariable<float>();
+
+    internal ReceiverMonster Receiver { get; private set; }
+    internal bool NightEnded => endingTriggered;
+
+    [ServerRpc(RequireOwnership = false)]
+    internal void ReportReceiverBroadcastServerRpc(bool held, ServerRpcParams rpc = default)
+    {
+        if (Receiver == null || !NetworkManager.ConnectedClients.TryGetValue(rpc.Receive.SenderClientId, out var peer))
+            return;
+        Receiver.ReportBroadcast(peer.PlayerObject != null ? peer.PlayerObject.GetComponent<PlayerController>() : null, held);
+    }
+
+    [ClientRpc]
+    internal void ReceiverKillClientRpc(ClientRpcParams rpc = default)
+    {
+        NetworkManager.LocalClient?.PlayerObject?.GetComponent<OxygenSystem>()?.MarkDeadFromMonster();
+    }
 
     void Start()
     {
         if (PAScreecher.SupportsNight(gameObject.scene.name)) gameObject.AddComponent<PAScreecher>();
+        if (ReceiverMonster.SpawnChance(RadarWearRules.NightNumber(gameObject.scene.name)) > 0f)
+            Receiver = gameObject.AddComponent<ReceiverMonster>();
         CrewStressMonitor.Install();
         if (!IsNetworkSessionActive())
         {
@@ -102,11 +124,16 @@ public class NightTimeManager : NetworkBehaviour
 
     public override void OnNetworkDespawn()
     {
+        CloseWeather();
+        CloseCoinVote();
+        if (Receiver != null) Receiver.enabled = false;
         if (Instance == this) Instance = null;
     }
 
     public override void OnDestroy()
     {
+        CloseWeather();
+        CloseCoinVote();
         if (Instance == this) Instance = null;
         base.OnDestroy();
     }
@@ -132,6 +159,8 @@ public class NightTimeManager : NetworkBehaviour
 
     void Update()
     {
+        UpdateWeather();
+        PresentCoinVote();
         if (NightTransition.BlocksGameplay) return;
         if (!IsNetworkSessionActive())
         {
@@ -189,6 +218,10 @@ public class NightTimeManager : NetworkBehaviour
         {
             EndNight();
         }
+        else
+        {
+            RollHourlyWeather();
+        }
     }
 
     void NotifyZombiesOfDifficultyChange()
@@ -212,10 +245,21 @@ public class NightTimeManager : NetworkBehaviour
         endingTriggered = true;
         if (IsNetworkSessionActive()) EndingTriggeredNetwork.Value = true;
 
+        if (NightTransition.IsNightScene(gameObject.scene.name) && CanOfferCoinVote())
+        {
+            StartCoroutine(RunCoinVote());
+            return;
+        }
+
+        ContinueAfterNight(true);
+    }
+
+    private void ContinueAfterNight(bool showDawnCard)
+    {
         // The final authored level can leave its destination empty.
         if (string.IsNullOrWhiteSpace(nextSceneName))
         {
-            StartCoroutine(CompleteCampaign());
+            StartCoroutine(CompleteCampaign(showDawnCard));
             return;
         }
         if (!Application.CanStreamedLevelBeLoaded(nextSceneName))
@@ -228,7 +272,7 @@ public class NightTimeManager : NetworkBehaviour
             var progression = NetworkManager.Singleton.GetComponent<Networking.NetworkLevelProgression>();
             if (progression == null)
                 progression = NetworkManager.Singleton.gameObject.AddComponent<Networking.NetworkLevelProgression>();
-            progression.TransferToLevel(nextSceneName);
+            progression.TransferToLevel(nextSceneName, showDawnCard);
         }
         else
         {
@@ -237,7 +281,7 @@ public class NightTimeManager : NetworkBehaviour
             {
                 if (Networking.NightStartUnlock.UnlocksOnClear(gameObject.scene.name))
                     Networking.NightStartUnlock.Grant();
-                StartCoroutine(NightTransition.Instance.CompleteOffline(nextSceneName, true));
+                StartCoroutine(NightTransition.Instance.CompleteOffline(nextSceneName, showDawnCard, nightCard: showDawnCard));
             }
         }
     }
@@ -266,9 +310,9 @@ public class NightTimeManager : NetworkBehaviour
         Debug.Log($"<color=yellow>[Night Manager]</color> Hour advanced to {hour}:{minute:00} on client.");
     }
 
-    private System.Collections.IEnumerator CompleteCampaign()
+    private System.Collections.IEnumerator CompleteCampaign(bool showDawnCard)
     {
-        yield return NightTransition.Instance.CoverForLoad("MainMenu", true);
+        yield return NightTransition.Instance.CoverForLoad("MainMenu", showDawnCard);
         if (IsNetworkSessionActive()) NightTransition.Instance.ReturnPartyToMenu();
         else SceneManager.LoadScene("MainMenu");
     }

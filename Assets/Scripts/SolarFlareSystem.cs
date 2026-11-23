@@ -326,6 +326,7 @@ public class SolarFlareSystem : NetworkBehaviour
     void CheckForSolarFlare()
     {
         nextCheckTime = Time.time + checkInterval;
+        if (NightTimeManager.Instance?.WeatherReserved == true) return;
 
         if (IsNetworkSessionActive() && !IsServer)
         {

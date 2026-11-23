@@ -312,9 +312,8 @@ namespace Networking
 
         private async Task EndRadioBroadcastCoreAsync()
         {
-            wantsRadioBroadcast = false;
-
-            if (!useProximityVoice || !initialized || !loggedIn || string.IsNullOrEmpty(currentChannel) || !radioBroadcasting)
+            if (wantsRadioBroadcast || !useProximityVoice || !initialized || !loggedIn ||
+                string.IsNullOrEmpty(currentChannel) || !radioBroadcasting)
             {
                 return;
             }

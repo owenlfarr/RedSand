@@ -14,6 +14,7 @@ namespace Networking
         private NetworkManager manager;
         private string destination;
         private string pendingDestination;
+        private bool pendingDawnCard;
         private bool transferring;
         private bool hasRoster;
         private Coroutine spawnRoutine;
@@ -44,7 +45,7 @@ namespace Networking
             if (manager != null && manager.IsServer) survivors.Add(clientId);
         }
 
-        public void TransferToLevel(string sceneName)
+        public void TransferToLevel(string sceneName, bool showDawnCard = true)
         {
             if (manager == null || !manager.IsServer || transferring) return;
             if (manager.SceneManager == null || !manager.NetworkConfig.EnableSceneManagement ||
@@ -66,7 +67,11 @@ namespace Networking
 
             if (survivors.Count == 0)
             {
-                if (manager.GetComponent<ReviveSession>()?.Current.Active == true) pendingDestination = sceneName;
+                if (manager.GetComponent<ReviveSession>()?.Current.Active == true)
+                {
+                    pendingDestination = sceneName;
+                    pendingDawnCard = showDawnCard;
+                }
                 Debug.Log("[Level Progression] No survivors; waiting for any paid revival before advancing.");
                 return;
             }
@@ -81,12 +86,13 @@ namespace Networking
             Debug.Log($"[Level Progression] Loading {sceneName} for {survivors.Count} survivor(s).");
             manager.SceneManager.OnLoadEventCompleted += OnLevelLoaded;
             if (NetworkGameState.Instance != null) NetworkGameState.Instance.SetRestartInProgress(true);
-            loadRoutine = StartCoroutine(LoadCovered(sceneName));
+            loadRoutine = StartCoroutine(LoadCovered(sceneName, showDawnCard));
         }
 
-        private IEnumerator LoadCovered(string sceneName)
+        private IEnumerator LoadCovered(string sceneName, bool showDawnCard)
         {
-            yield return NightTransition.Instance.CoverForLoad(sceneName, NightTransition.IsNightScene(sourceScene));
+            yield return NightTransition.Instance.CoverForLoad(sceneName,
+                showDawnCard && NightTransition.IsNightScene(sourceScene), nightCard: showDawnCard);
             loadRoutine = null;
             if (manager == null || !manager.IsListening || !manager.IsServer) { NightTransition.Instance.Cancel(); yield break; }
             var status = manager.SceneManager.LoadScene(sceneName, LoadSceneMode.Single);
@@ -156,7 +162,7 @@ namespace Networking
             {
                 string next = pendingDestination;
                 pendingDestination = null;
-                TransferToLevel(next);
+                TransferToLevel(next, pendingDawnCard);
             }
             // A new party or a return to the menu starts a fresh campaign roster.
             if (manager != null && ShouldResetCampaign(manager.IsListening,

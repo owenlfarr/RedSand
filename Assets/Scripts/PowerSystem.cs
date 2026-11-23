@@ -230,6 +230,8 @@ public class PowerSystem : NetworkBehaviour
         }
     }
 
+    internal void TriggerWeatherOutage() => TriggerPowerOutage();
+
     void TriggerPowerOutage()
     {
         if (IsNetworkSessionActive() && !IsServer)

@@ -507,6 +507,11 @@ public class OxygenSystem : NetworkBehaviour
     public void MarkDeadFromMonster()
     {
         if (NightTransition.BlocksGameplay) return;
+        ApplyDeathWithoutOxygenIntro();
+    }
+
+    internal void ApplyDeathWithoutOxygenIntro()
+    {
         if (IsNetworkSessionActive())
         {
             if (IsServer && oxygenState != null)
@@ -636,6 +641,16 @@ public class OxygenSystem : NetworkBehaviour
         if (playerLights.Length > 0)
         {
             playerFlashlight = playerLights[0];
+        }
+    }
+
+    internal Light WeatherFlashlight
+    {
+        get
+        {
+            EnsureFlashlightReference();
+            return playerFlashlight != null && playerFlashlight.isActiveAndEnabled &&
+                playerFlashlight.type == LightType.Spot ? playerFlashlight : null;
         }
     }
 

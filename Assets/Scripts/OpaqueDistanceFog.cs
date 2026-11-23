@@ -40,16 +40,24 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
     [ImageEffectOpaque]
     private void OnRenderImage(RenderTexture source, RenderTexture destination)
     {
+        float dust = NightTimeManager.Instance != null
+            ? NightTimeManager.Instance.DustDensity(view.GetComponentInParent<PlayerController>()) : 0f;
+        RenderFog(source, destination, dust);
+    }
+
+    internal void RenderFog(RenderTexture source, RenderTexture destination, float dust)
+    {
         string scene = SceneManager.GetActiveScene().name;
-        if (material == null || (scene != "Night1_MultiplayerTest" && scene != "Night 2" && scene != "Night 1"))
+        bool nativeFog = scene == "Night1_MultiplayerTest" || scene == "Night 2" || scene == "Night 1";
+        if (material == null || (!nativeFog && dust <= 0f))
         {
             Graphics.Blit(source, destination);
             return;
         }
-        material.SetFloat("_FogStart", fogStart);
-        material.SetFloat("_FogEnd", Mathf.Max(fogStart + 1f, fogEnd));
-        // Pure black must remain the same for geometry and sky, with no gray haze.
-        material.SetColor("_FogColor", Color.black);
+        float start = Mathf.Lerp(fogStart, 7f, dust);
+        material.SetFloat("_FogStart", start);
+        material.SetFloat("_FogEnd", Mathf.Max(start + 1f, Mathf.Lerp(fogEnd, 33f, dust)));
+        material.SetColor("_FogColor", Color.Lerp(Color.black, new Color(.24f, .09f, .045f), dust));
         int samples=view.allowMSAA?Mathf.Max(1,view.targetTexture!=null?view.targetTexture.antiAliasing:QualitySettings.antiAliasing):1;
         var meteor=RenderTexture.GetTemporary(source.width,source.height,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Default,samples);
         try{

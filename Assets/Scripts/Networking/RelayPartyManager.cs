@@ -85,6 +85,9 @@ namespace Networking
         public Task<bool> PrepareLobbyServicesAsync() => EnsureServicesReady();
         private int partyRequestVersion;
         private bool matchStarted;
+        private int dedicatedCrewSize;
+        private float dedicatedStartAt = -1f;
+        private bool IsDedicatedParty => dedicatedCrewSize > 0;
         private bool lobbyCreated;
         private Allocation pendingHostAllocation;
         private bool hasPendingHostAllocation;
@@ -127,6 +130,28 @@ namespace Networking
         private async void Start()
         {
             NormalizeLegacySceneTarget();
+            var arguments = Environment.GetCommandLineArgs();
+            int dedicatedArgument = Array.IndexOf(arguments, "-redSandServer");
+            if (dedicatedArgument >= 0)
+            {
+                if (dedicatedArgument + 1 >= arguments.Length ||
+                    !int.TryParse(arguments[dedicatedArgument + 1], out dedicatedCrewSize) ||
+                    dedicatedCrewSize < 1 || dedicatedCrewSize > LobbyPlayerLimit)
+                {
+                    Debug.LogError("[RedSand Server] -redSandServer requires a crew size from 1 to 4.");
+                    Application.Quit(2);
+                    return;
+                }
+
+                Application.runInBackground = true;
+                await CreateParty();
+                if (!lobbyCreated)
+                {
+                    Debug.LogError("[RedSand Server] " + statusText);
+                    Application.Quit(1);
+                }
+                return;
+            }
             UnlockCursorForMenu();
             DisableLegacyMenuStartScripts();
             if (voiceChatManager == null)
@@ -155,6 +180,12 @@ namespace Networking
 
         private void Update()
         {
+            if (IsDedicatedParty)
+            {
+                UpdateDedicatedParty();
+                return;
+            }
+
             if (SceneManager.GetActiveScene().name != menuSceneName || matchStarted)
             {
                 return;
@@ -168,6 +199,37 @@ namespace Networking
             UpdateStartingNightChoice();
             UpdateMenuAstronautFloating();
             UpdateLobbyAstronautVisuals();
+        }
+
+        private void UpdateDedicatedParty()
+        {
+            var network = NetworkManager.Singleton;
+            if (network == null || !network.IsServer || !network.IsListening) return;
+
+            int crewCount = network.ConnectedClientsIds.Count;
+            if (matchStarted)
+            {
+                if (crewCount == 0)
+                {
+                    Debug.Log("[RedSand Server] All crew disconnected. Closing the empty session.");
+                    network.Shutdown();
+                    Application.Quit();
+                }
+                return;
+            }
+
+            if (SceneManager.GetActiveScene().name != menuSceneName || crewCount < dedicatedCrewSize)
+            {
+                dedicatedStartAt = -1f;
+                return;
+            }
+
+            if (dedicatedStartAt < 0f)
+                dedicatedStartAt = Time.unscaledTime + 2f;
+            if (Time.unscaledTime < dedicatedStartAt) return;
+
+            dedicatedStartAt = -1f;
+            StartMatchCore();
         }
 
         private void OnEnable()
@@ -325,11 +387,10 @@ namespace Networking
 
                 ConfigureLobbyConnectionApproval(nm);
 
-                // StartHost IMMEDIATELY so the Relay server has an active host endpoint.
-                // Without this, joining clients get "invalid code" because the Relay has nobody to route to.
-                if (!nm.StartHost())
+                // Bind the Relay endpoint before sharing the code so clients can connect immediately.
+                if (!(IsDedicatedParty ? nm.StartServer() : nm.StartHost()))
                 {
-                    statusText = "StartHost failed — check Relay / NetworkManager settings.";
+                    statusText = "Starting the Relay session failed — check Relay / NetworkManager settings.";
                     return;
                 }
 
@@ -345,6 +406,13 @@ namespace Networking
                 NetworkManager.Singleton.OnClientDisconnectCallback -= OnLobbyClientDisconnected;
                 NetworkManager.Singleton.OnClientConnectedCallback += OnLobbyClientConnected;
                 NetworkManager.Singleton.OnClientDisconnectCallback += OnLobbyClientDisconnected;
+
+                if (IsDedicatedParty)
+                {
+                    RegisterLobbyNameMessagesIfReady();
+                    Debug.Log($"[RedSand Server] Join code: {latestJoinCode}. Waiting for {dedicatedCrewSize} crew.");
+                    return;
+                }
 
                 QueueSendLocalNameWhenReady(true);
                 _ = TryJoinVoiceSafely(latestJoinCode);
@@ -402,7 +470,7 @@ namespace Networking
 
             // Host is started during CreateParty() so it should already be hosting.
             // TryStartPendingHost is a safety net in case the flow was called out of order.
-            if (nm == null || !nm.IsHost)
+            if (nm == null || !nm.IsServer)
             {
                 if (!TryStartPendingHost(nm))
                 {
@@ -413,7 +481,7 @@ namespace Networking
                 nm = NetworkManager.Singleton;
             }
 
-            if (!LoadMultiplayerSceneAsHost(nm))
+            if (!LoadMultiplayerSceneOnServer(nm))
             {
                 return;
             }
@@ -562,6 +630,11 @@ namespace Networking
                     Debug.LogError("[RelayPartyManager] Network shutdown timed out before returning to menu.");
                     return;
                 }
+                if (IsDedicatedParty)
+                {
+                    Application.Quit();
+                    return;
+                }
                 Time.timeScale = 1f;
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
@@ -662,11 +735,11 @@ namespace Networking
                 BroadcastLobbyName(clientId, lobbyPlayerNames[clientId]);
                 BroadcastAllLobbyNamesToClient(clientId);
                 BroadcastAllLobbyNames();
-                if (SceneManager.GetActiveScene().name == menuSceneName && !matchStarted)
+                if (!IsDedicatedParty && SceneManager.GetActiveScene().name == menuSceneName && !matchStarted)
                     SetLobbyUIState(true);
             }
 
-            UpdateLobbyAstronautVisuals();
+            if (!IsDedicatedParty) UpdateLobbyAstronautVisuals();
         }
 
         private void OnLobbyClientDisconnected(ulong clientId)
@@ -704,7 +777,7 @@ namespace Networking
                 RefreshLobbyCodeUI();
             }
 
-            UpdateLobbyAstronautVisuals();
+            if (!IsDedicatedParty) UpdateLobbyAstronautVisuals();
         }
 
         private void ResetLobbyRosterState()
@@ -732,7 +805,9 @@ namespace Networking
             {
                 if (UnityServices.State != ServicesInitializationState.Initialized)
                 {
-                    await UnityServices.InitializeAsync();
+                    var options = new InitializationOptions();
+                    if (IsDedicatedParty) options.SetProfile("redsand-server");
+                    await UnityServices.InitializeAsync(options);
                 }
             }
             catch (Exception ex)
@@ -796,7 +871,7 @@ namespace Networking
             return true;
         }
 
-        private bool LoadMultiplayerSceneAsHost(NetworkManager nm)
+        private bool LoadMultiplayerSceneOnServer(NetworkManager nm)
         {
             if (nm == null)
             {
@@ -804,9 +879,9 @@ namespace Networking
                 return false;
             }
 
-            if (!nm.IsHost)
+            if (!nm.IsServer)
             {
-                statusText = "Only host can start the match.";
+                statusText = "Only the server can start the match.";
                 return false;
             }
 
@@ -828,7 +903,7 @@ namespace Networking
                 nm.SceneManager.OnLoadEventCompleted += OnNetworkSceneLoadCompleted;
             }
 
-            multiplayerSceneName = SelectedStartingScene;
+            multiplayerSceneName = IsDedicatedParty ? "Night1_MultiplayerTest" : SelectedStartingScene;
             var progression=nm.GetComponent<NetworkLevelProgression>();
             if(progression==null)progression=nm.gameObject.AddComponent<NetworkLevelProgression>();
             progression.BeginCampaign(multiplayerSceneName);
@@ -839,7 +914,7 @@ namespace Networking
         private IEnumerator LoadStartingNightCovered(NetworkManager nm, string scene)
         {
             yield return NightTransition.Instance.CoverForLoad(scene, false);
-            if (nm == null || !nm.IsListening || !nm.IsHost) { NightTransition.Instance.Cancel(); yield break; }
+            if (nm == null || !nm.IsListening || !nm.IsServer) { NightTransition.Instance.Cancel(); yield break; }
             var loadStatus = nm.SceneManager.LoadScene(scene, LoadSceneMode.Single);
             if (loadStatus == SceneEventProgressStatus.Started) yield break;
             nm.SceneManager.OnLoadEventCompleted -= OnNetworkSceneLoadCompleted;
@@ -971,6 +1046,12 @@ namespace Networking
                     statusText = pendingDisconnectNotice;
                     pendingDisconnectNotice = null;
                 }
+                if (IsDedicatedParty)
+                {
+                    dedicatedStartAt = -1f;
+                    returningToLobbyAfterWipe = false;
+                    return;
+                }
                 UnlockCursorForMenu();
                 // The persistent manager's Start does not run again after a return
                 // to the menu; its old UI references belonged to the unloaded scene.
@@ -1074,7 +1155,7 @@ namespace Networking
 
         private int GetLobbyPlayerLimit()
         {
-            return LobbyPlayerLimit;
+            return IsDedicatedParty ? dedicatedCrewSize : LobbyPlayerLimit;
         }
 
         private int GetRelayConnectionLimit()

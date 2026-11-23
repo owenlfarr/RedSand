@@ -14,21 +14,35 @@ public class ClockUI : MonoBehaviour
     [Tooltip("Hour when color starts transitioning to late night color")]
     public int lateNightStartHour = 5;
 
-    void Update()
+    int displayedHour = -1;
+    int displayedMinute = -1;
+
+    void OnEnable()
     {
-        if (NightTimeManager.Instance == null || timeText == null)
-            return;
-
-        timeText.text = NightTimeManager.Instance.GetFormattedTime();
-
-        UpdateTimeColor();
+        displayedHour = displayedMinute = -1;
     }
 
-    void UpdateTimeColor()
+    void Update()
     {
-        int currentHour = NightTimeManager.Instance.CurrentHour;
+        var clock = NightTimeManager.Instance;
+        if (clock == null || timeText == null)
+            return;
 
-        if (currentHour >= lateNightStartHour && currentHour < NightTimeManager.Instance.endHour)
+        if (displayedHour != clock.CurrentHour || displayedMinute != clock.CurrentMinute)
+        {
+            displayedHour = clock.CurrentHour;
+            displayedMinute = clock.CurrentMinute;
+            timeText.text = clock.GetFormattedTime();
+        }
+
+        UpdateTimeColor(clock);
+    }
+
+    void UpdateTimeColor(NightTimeManager clock)
+    {
+        int currentHour = clock.CurrentHour;
+
+        if (currentHour >= lateNightStartHour && currentHour < clock.endHour)
         {
             float lerpAmount = Mathf.PingPong(Time.time, 1f);
             timeText.color = Color.Lerp(normalColor, lateNightColor, lerpAmount);
