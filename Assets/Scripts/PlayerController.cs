@@ -93,6 +93,16 @@ public class PlayerController : NetworkBehaviour
     public Vector3 cameraStartPos;
     private float landingImpactOffset = 0f;
     [HideInInspector] public Vector3 externalCameraOffset = Vector3.zero;
+    readonly MeteorLookAssist meteorLook = new MeteorLookAssist();
+    MeteorStrike meteorLookTarget;
+
+    public bool BeginMeteorLook(MeteorStrike target)
+    {
+        if (target == null || playerCamera == null || !CanProcessLocalInput()) return false;
+        meteorLookTarget = target;
+        meteorLook.Begin();
+        return true;
+    }
 
     public bool PresentationReady {get;private set;}
 
@@ -526,6 +536,20 @@ public class PlayerController : NetworkBehaviour
         transform.Rotate(Vector3.up * mouseX);
 
         verticalRotation -= mouseY;
+        if (meteorLookTarget != null)
+        {
+            if (!meteorLookTarget.IsAirborne) meteorLookTarget = null;
+            else
+            {
+                float yaw = transform.eulerAngles.y;
+                var oxygen = oxygenSystem != null ? oxygenSystem : GetComponent<OxygenSystem>();
+                var mouse = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
+                if (meteorLook.TryGuide(mouse, oxygen != null && !oxygen.IsInsideBunkerZone(),
+                    meteorLookTarget.transform.position - playerCamera.position, ref yaw, ref verticalRotation,
+                    verticalLookLimit, Time.deltaTime)) transform.rotation = Quaternion.Euler(0, yaw, 0);
+                if (meteorLook.Cancelled) meteorLookTarget = null;
+            }
+        }
         verticalRotation = Mathf.Clamp(verticalRotation, -verticalLookLimit, verticalLookLimit);
 
         if (!enableHeadBob)

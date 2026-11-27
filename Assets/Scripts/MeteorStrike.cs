@@ -32,6 +32,8 @@ public sealed class MeteorStrike : MonoBehaviour
     int sequence;
     bool flying, hasState;
     bool impacted;
+    bool lookOfferMade;
+    public bool IsAirborne => hasState && flying && !impacted;
     Vector3 buriedFinish;
     float burialSeconds;
     Renderer[] flightMeshes;
@@ -237,6 +239,7 @@ public sealed class MeteorStrike : MonoBehaviour
         start = from; finish = to; impact = contact; began = at; duration = Mathf.Max(.05f, seconds);
         hasState = flying = true;
         impacted = false;
+        lookOfferMade = false;
         var bounds = MeteorBounds();
         var direction = (finish - start).normalized;
         // Follow the entry direction until the entire sphere is below the surface,
@@ -268,7 +271,11 @@ public sealed class MeteorStrike : MonoBehaviour
         if (elapsed < duration)
         {
             if (elapsed >= 0 && !flightAudio.isPlaying) flightAudio.Play();
-            if (elapsed >= 0) effects.BeginFlight(finish - start);
+            if (elapsed >= 0)
+            {
+                effects.BeginFlight(finish - start);
+                OfferMeteorLook();
+            }
             return;
         }
         if (!impacted)
@@ -290,6 +297,13 @@ public sealed class MeteorStrike : MonoBehaviour
         if (elapsed < duration + burialSeconds) return;
         flying = false;
         SetFlightVisible(false);
+    }
+
+    void OfferMeteorLook()
+    {
+        if (lookOfferMade || !IsAirborne) return;
+        var player = manager != null && manager.IsListening ? manager.LocalClient?.PlayerObject?.GetComponent<PlayerController>() : FindFirstObjectByType<PlayerController>();
+        if (IsOutside(player) && player.BeginMeteorLook(this)) lookOfferMade = true;
     }
 
     void SetFlightVisible(bool visible)
