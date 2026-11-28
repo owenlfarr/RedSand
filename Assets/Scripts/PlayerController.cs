@@ -108,6 +108,7 @@ public class PlayerController : NetworkBehaviour
 
     private void Start()
     {
+        if (GetComponent<PlayerSurfaceAudio>() == null) gameObject.AddComponent<PlayerSurfaceAudio>();
         if (GetComponent<SurvivalTutorial>() == null) gameObject.AddComponent<SurvivalTutorial>();
         if (GetComponent<MonsterGuideDiscovery>() == null) gameObject.AddComponent<MonsterGuideDiscovery>();
         if (GetComponent<RockThrower>() == null) gameObject.AddComponent<RockThrower>();
