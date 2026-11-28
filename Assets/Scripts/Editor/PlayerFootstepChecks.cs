@@ -59,7 +59,7 @@ public static class PlayerFootstepChecks
             var walking=new PlayerAnimationSnapshot{Move=Vector2.up};
             Step(0,walking);Step(0,walking);
             Check(audio.StepCount==0,"Stationary input must stay silent");
-            Step(1,walking);Step(1,walking);
+            Step(1.4f,walking);Step(1.4f,walking);
             Check(audio.StepCount==1,"Actual walking displacement emits a step");
             Step(20,walking);
             Check(audio.StepCount==1,"Teleport must not emit a step burst");
@@ -69,7 +69,7 @@ public static class PlayerFootstepChecks
             Check(audio.StepCount==1,"Idle displacement stays silent");
             Step(2,new PlayerAnimationSnapshot{Move=Vector2.up,Suppressed=true});
             Check(audio.StepCount==1,"Suppressed movement stays silent");
-            Step(0,walking);Step(2,walking);
+            Step(0,walking);Step(2.8f,walking);
             Check(audio.StepCount==2,"Footsteps resume after suppression");
             Check(audio.SurfaceSource.spatialBlend==1&&audio.BunkerSource.spatialBlend==1,"Both banks are positional");
         }

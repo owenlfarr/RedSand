@@ -50,6 +50,8 @@ public class PowerSystem : NetworkBehaviour
     private int consecutiveSafeChecks;
     private bool skipNextOutageCheck;
     private bool openingOutageApplied;
+    private float openingGameplaySeconds;
+    public const float OpeningOutageDelay = 30f;
     public bool OpeningOutageApplied => openingOutageApplied;
 
     public NetworkVariable<bool> IsPowerOutNetwork = new NetworkVariable<bool>(
@@ -113,6 +115,7 @@ public class PowerSystem : NetworkBehaviour
         if (IsServer)
         {
             openingOutageApplied = false;
+            openingGameplaySeconds = 0;
             isPowerOut = false;
             nextOutageCheckTime = Time.time + outageCheckInterval;
             IsPowerOutNetwork.Value = false;
@@ -202,12 +205,16 @@ public class PowerSystem : NetworkBehaviour
         if (openingOutageApplied || !MeteorStrike.SupportsScene(gameObject.scene.name)) return;
         if (IsNetworkSessionActive() && (!IsSpawned || !IsServer ||
             (NetworkGameState.Instance != null && !NetworkGameState.Instance.IsSpawned))) return;
+        if (NightTransition.BlocksGameplay) return;
+        openingGameplaySeconds += Time.deltaTime;
+        if (openingGameplaySeconds < OpeningOutageDelay) return;
         TriggerPowerOutage();
         openingOutageApplied = isPowerOut;
     }
 
     void CheckForPowerOutage()
     {
+        if (MeteorStrike.SupportsScene(gameObject.scene.name) && !openingOutageApplied) return;
         if (IsNetworkSessionActive() && !IsServer)
         {
             return;

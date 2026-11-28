@@ -8,7 +8,7 @@ using Unity.Netcode;
 [DefaultExecutionOrder(150)]
 public sealed class PlayerSurfaceAudio : MonoBehaviour
 {
-    public const float WalkStepDistance=1.7f,RunStepDistance=2.4f;
+    public const float WalkStepDistance=2.6f,RunStepDistance=3.6f;
     PlayerController player;NetworkPlayerMovementState movement;OxygenSystem oxygen;
     AudioSource bunkerSource,surfaceSource;
     static AudioClip stoneStep;
@@ -37,8 +37,7 @@ public sealed class PlayerSurfaceAudio : MonoBehaviour
     AudioSource CreateSource(string name,bool echo){
         var root=new GameObject(name);root.transform.SetParent(transform,false);root.transform.localPosition=Vector3.down*.8f;
         var source=root.AddComponent<AudioSource>();source.playOnAwake=false;source.loop=false;source.spatialBlend=1;source.dopplerLevel=0;
-        source.rolloffMode=AudioRolloffMode.Linear;source.minDistance=1.5f;source.maxDistance=22;source.volume=.7f;
-        if(echo){var filter=root.AddComponent<AudioEchoFilter>();filter.delay=110;filter.decayRatio=.3f;filter.wetMix=.23f;filter.dryMix=1;}
+        source.rolloffMode=AudioRolloffMode.Linear;source.minDistance=1.5f;source.maxDistance=22;source.volume=.48f;
         return source;
     }
     void LateUpdate(){
@@ -68,7 +67,7 @@ public sealed class PlayerSurfaceAudio : MonoBehaviour
         distance+=delta.magnitude;
         float stride=snapshot.Sprint?RunStepDistance:WalkStepDistance;
         if(distance<stride||Time.unscaledTime<nextStep)return;
-        distance%=stride;nextStep=Time.unscaledTime+.16f;
+        distance=0;nextStep=Time.unscaledTime+(snapshot.Sprint?.34f:.48f);
         var bank=bunker?bunkerSteps:surfaceSteps;uint variation=(uint)(StepCount+(movement!=null&&movement.IsSpawned?(int)movement.OwnerClientId:0));
         Play(bunker,LastSurface==FootstepSurfaceKind.Stone&&stoneStep!=null?stoneStep:bank[variation%4],snapshot.Sprint?1:.75f,variation);StepCount++;
     }
@@ -102,7 +101,7 @@ public sealed class PlayerSurfaceAudio : MonoBehaviour
     void Play(bool bunker,AudioClip clip,float volume,uint variation){
         if(clip==null)return;
         LastWasBunker=bunker;var source=bunker?bunkerSource:surfaceSource;
-        source.pitch=.96f+(variation%5)*.02f;source.PlayOneShot(clip,volume);
+        source.pitch=.99f+(variation%3)*.01f;source.PlayOneShot(clip,volume);
     }
     void OnDisable(){if(bunkerSource!=null)bunkerSource.Stop();if(surfaceSource!=null)surfaceSource.Stop();initialized=false;wasSuppressed=true;}
 }

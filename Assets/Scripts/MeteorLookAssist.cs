@@ -16,8 +16,8 @@ public sealed class MeteorLookAssist
         tracking = true;
         float targetYaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
         float targetPitch = Mathf.Clamp(-Mathf.Atan2(direction.y, new Vector2(direction.x, direction.z).magnitude) * Mathf.Rad2Deg, -pitchLimit, pitchLimit);
-        yaw = Mathf.SmoothDampAngle(yaw, targetYaw, ref yawVelocity, .18f, 200, deltaTime);
-        pitch = Mathf.SmoothDampAngle(pitch, targetPitch, ref pitchVelocity, .18f, 140, deltaTime);
+        yaw = Mathf.SmoothDampAngle(yaw, targetYaw, ref yawVelocity, .085f, 720, deltaTime);
+        pitch = Mathf.SmoothDampAngle(pitch, targetPitch, ref pitchVelocity, .085f, 420, deltaTime);
         pitch = Mathf.Clamp(Mathf.DeltaAngle(0, pitch), -pitchLimit, pitchLimit);
         return true;
     }
