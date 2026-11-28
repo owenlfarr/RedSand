@@ -285,7 +285,27 @@ public sealed class BlindLungeMonster : NetworkBehaviour
     [ClientRpc]void LandRockClientRpc(int id,Vector3 point)=>LandRock(id,point);
     [ClientRpc]void RemoveRockClientRpc(int id)=>RemoveRock(id);
     void RemoveRock(int id){if(rockVisuals.TryGetValue(id,out var v)&&v!=null)Destroy(v.gameObject);rockVisuals.Remove(id);}
-    void LandRock(int id,Vector3 point){LocalRockImpacts++;if(rockVisuals.TryGetValue(id,out var v)&&v!=null)v.Land(point);rockVisuals.Remove(id);AudioSource.PlayClipAtPoint(impact,point,.5f);}
+    void LandRock(int id,Vector3 point){LocalRockImpacts++;if(rockVisuals.TryGetValue(id,out var v)&&v!=null)v.Land(point);rockVisuals.Remove(id);PlayRockImpact(impact,point);}
+    // Called locally by the existing landing RPC on each observer. The host alone
+    // still decides the collision and monster response; audio never creates noise events.
+    static AudioSource CreateRockImpactAudio(AudioClip clip,Vector3 point)
+    {
+        if(clip==null)return null;
+        var go=new GameObject("Distraction rock impact audio");
+        go.transform.position=point;
+        var source=go.AddComponent<AudioSource>();
+        source.playOnAwake=false;source.loop=false;source.clip=clip;source.volume=.5f;
+        source.spatialBlend=1;source.rolloffMode=AudioRolloffMode.Linear;
+        source.minDistance=3;source.maxDistance=40;source.dopplerLevel=0;
+        return source;
+    }
+    static void PlayRockImpact(AudioClip clip,Vector3 point)
+    {
+        var source=CreateRockImpactAudio(clip,point);
+        if(source==null)return;
+        source.Play();
+        Destroy(source.gameObject,clip.length+.1f);
+    }
     public void ReportLocalSpeech(){if(Online&&!IsSpawned)return;if(Online)SpeechServerRpc();else{var p=FindFirstObjectByType<PlayerController>();if(p!=null)HearNoise(p.transform.position,hearingRange);}}
     [ServerRpc(RequireOwnership=false)]void SpeechServerRpc(ServerRpcParams rpc=default){ulong id=rpc.Receive.SenderClientId;if(nextVoice.TryGetValue(id,out float next)&&Time.time<next)return;nextVoice[id]=Time.time+.5f;if(TryPlayer(id,out var p))HearNoise(p.transform.position,hearingRange);}
     void OnDisable(){if(heartbeat!=null)heartbeat.Stop();if(lungeAudio!=null)lungeAudio.Stop();}
