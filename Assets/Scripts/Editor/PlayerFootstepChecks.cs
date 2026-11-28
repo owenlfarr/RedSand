@@ -26,10 +26,10 @@ public static class PlayerFootstepChecks
             {
                 root.name=pair.Item1;
                 Check(PlayerSurfaceAudio.ClassifySurface(ground,false)==pair.Item2,"Outside "+pair.Item1);
-                Check(PlayerSurfaceAudio.ClassifySurface(ground,true)==pair.Item2,"Explicit ground overrides bunker fallback");
+                Check(PlayerSurfaceAudio.ClassifySurface(ground,true)==FootstepSurfaceKind.Stone,"Indoor floors use stone bank");
             }
             root.name="Floor";
-            Check(PlayerSurfaceAudio.ClassifySurface(ground,true)==FootstepSurfaceKind.Metal,"Bunker default");
+            Check(PlayerSurfaceAudio.ClassifySurface(ground,true)==FootstepSurfaceKind.Stone,"Bunker default");
             Check(PlayerSurfaceAudio.ClassifySurface(null,false)==FootstepSurfaceKind.Sand,"No hit outside fallback");
             var tag=root.AddComponent<FootstepSurface>();tag.surface=FootstepSurfaceKind.Sand;
             root.name="Metal floor";
