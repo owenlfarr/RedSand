@@ -1,6 +1,9 @@
 using System;
 using System.IO;
 using UnityEngine;
+using System.Reflection;
+using UnityEditor.SceneManagement;
+using UnityEngine.SceneManagement;
 
 public static class PlayerFootstepChecks
 {
@@ -34,6 +37,43 @@ public static class PlayerFootstepChecks
         }
         finally{UnityEngine.Object.DestroyImmediate(root);}
         Check(10/PlayerSurfaceAudio.RunStepDistance>5/PlayerSurfaceAudio.WalkStepDistance,"Running cadence faster at player movement speeds");
+        EditorSceneManager.OpenScene("Assets/Scenes/MainMenu.unity");
+        var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Additive);
+        scene.name="Night 99";
+        var actor=new GameObject("Footstep movement test");actor.SetActive(false);
+        try
+        {
+            var player=actor.AddComponent<PlayerController>();
+            actor.AddComponent<OxygenSystem>();
+            var audio=actor.AddComponent<PlayerSurfaceAudio>();
+            var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+            typeof(PlayerSurfaceAudio).GetMethod("Awake",flags).Invoke(audio,null);
+            var tick=typeof(PlayerSurfaceAudio).GetMethod("LateUpdate",flags);
+            var snapshot=typeof(PlayerController).GetField("localAnimation",flags);
+            var cooldown=typeof(PlayerSurfaceAudio).GetField("nextStep",flags);
+            void Step(float travel,PlayerAnimationSnapshot state)
+            {
+                snapshot.SetValue(player,state);actor.transform.position+=Vector3.right*travel;
+                cooldown.SetValue(audio,0f);tick.Invoke(audio,null);
+            }
+            var walking=new PlayerAnimationSnapshot{Move=Vector2.up};
+            Step(0,walking);Step(0,walking);
+            Check(audio.StepCount==0,"Stationary input must stay silent");
+            Step(1,walking);Step(1,walking);
+            Check(audio.StepCount==1,"Actual walking displacement emits a step");
+            Step(20,walking);
+            Check(audio.StepCount==1,"Teleport must not emit a step burst");
+            Step(2,new PlayerAnimationSnapshot{Move=Vector2.up,Airborne=true});
+            Check(audio.StepCount==1,"Airborne movement stays silent");
+            Step(2,new PlayerAnimationSnapshot());
+            Check(audio.StepCount==1,"Idle displacement stays silent");
+            Step(2,new PlayerAnimationSnapshot{Move=Vector2.up,Suppressed=true});
+            Check(audio.StepCount==1,"Suppressed movement stays silent");
+            Step(0,walking);Step(2,walking);
+            Check(audio.StepCount==2,"Footsteps resume after suppression");
+            Check(audio.SurfaceSource.spatialBlend==1&&audio.BunkerSource.spatialBlend==1,"Both banks are positional");
+        }
+        finally{UnityEngine.Object.DestroyImmediate(actor);EditorSceneManager.CloseScene(scene,true);}
         Directory.CreateDirectory("Logs");File.WriteAllText("Logs/PlayerFootstepChecks.txt",checks+" checks passed: clip banks, surface detection, explicit overrides and cadence. Actual sound balance and observer playback need live playtesting.");
     }
 }
