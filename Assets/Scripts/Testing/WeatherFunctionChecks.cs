@@ -24,7 +24,7 @@ public static class WeatherFunctionChecks
             }
             foreach(NightWeather kind in Enum.GetValues(typeof(NightWeather)))
             {
-                var state=new WeatherSnapshot{Kind=kind,Start=new Vector3(100,20,200),End=new Vector3(240,40,340),StartsAt=1000,EndsAt=1042,Seed=1901,SampleTaken=true};
+                var state=new WeatherSnapshot{Kind=kind,Start=new Vector3(100,20,200),End=new Vector3(240,40,340),StormFocus=new Vector3(150,25,270),StartsAt=1000,EndsAt=1042,Seed=1901,SampleTaken=true};
                 Check(state.Center(990)==state.Start,"Warning retains start position");
                 Check(state.Center(1000)==state.Start,"Start boundary");
                 Check(Vector3.Distance(state.Center(1021),(state.Start+state.End)*.5f)<.001f,"Midpoint interpolation");
@@ -36,20 +36,25 @@ public static class WeatherFunctionChecks
                     {
                         reader.ReadNetworkSerializable(out WeatherSnapshot received);
                         Check(received.Equals(state),"Every weather snapshot field survives network serialization");
-                        for(int impact=0;impact<7;impact++)
-                        {
-                            Vector3 a=NightTimeManager.MeteorImpact(state,impact),b=NightTimeManager.MeteorImpact(received,impact);
-                            Check(a==b,"Host/client impact positions match");
-                            Check(Mathf.Abs(a.x-state.Start.x)<=35&&Mathf.Abs(a.z-state.Start.z)<=35,"Meteor scatter stays in hazard area");
-                        }
                     }
                 }
             }
-            // Prediction must not consume the shared Unity random stream.
-            UnityEngine.Random.InitState(42);float expected=UnityEngine.Random.value;
-            UnityEngine.Random.InitState(42);
-            NightTimeManager.MeteorImpact(new WeatherSnapshot{Seed=77},3);
-            Check(UnityEngine.Random.value==expected,"Impact prediction leaves gameplay RNG unchanged");
+            // Main now resolves terrain contact on the host and replicates each impact.
+            for(int index=0;index<7;index++)
+            {
+                var impact=new ShowerImpact{Point=new Vector3(100+index*11,20-index,200-index*7),LandsAt=1010+index*3.2,Seed=1901+index};
+                using(var writer=new FastBufferWriter(128,Allocator.Temp))
+                {
+                    writer.WriteNetworkSerializable(impact);
+                    using(var reader=new FastBufferReader(writer,Allocator.Temp))
+                    {
+                        reader.ReadNetworkSerializable(out ShowerImpact received);
+                        Check(received.Point==impact.Point,"Host-resolved impact position survives replication");
+                        Check(received.LandsAt==impact.LandsAt,"Impact time survives replication");
+                        Check(received.Seed==impact.Seed&&received.Equals(impact),"Debris seed and complete impact survive replication");
+                    }
+                }
+            }
             var root=new GameObject("Weather test player");root.SetActive(false);
             try
             {
@@ -68,7 +73,7 @@ public static class WeatherFunctionChecks
             }
             finally{UnityEngine.Object.DestroyImmediate(root);}
             Directory.CreateDirectory("Logs");
-            File.WriteAllText("Logs/WeatherFunctionChecks.txt",count+" assertions passed: probability, event interpolation, all snapshot wire fields, deterministic impact positions, RNG isolation, and exposure protection. Visual/audio presentation and live multiplayer transport require playtesting.");
+            File.WriteAllText("Logs/WeatherFunctionChecks.txt",count+" assertions passed: probability, event interpolation, all snapshot wire fields, replicated impact positions/timing/seeds, and exposure protection. Visual/audio presentation and live multiplayer transport require playtesting.");
             Debug.Log("Weather checks passed: "+count);
         }
         finally{UnityEngine.Random.state=randomState;}
