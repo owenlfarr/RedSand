@@ -4859,7 +4859,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   menuSceneName: MainMenu
   multiplayerSceneName: Night1_MultiplayerTest
-  editorPlaytestStartingNight: 5
+  editorPlaytestStartingNight: 1
   maxConnections: 4
   relayConnectionType: dtls
   createLobbyButton: {fileID: 1552854405}

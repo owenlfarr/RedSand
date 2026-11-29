@@ -13,7 +13,7 @@ public static class WeatherRangeScene
 
     private static void SetPlayModeStartScene()
     {
-        EditorSceneManager.playModeStartScene = AssetDatabase.LoadAssetAtPath<SceneAsset>(ScenePath);
+        EditorSceneManager.playModeStartScene = AssetDatabase.LoadAssetAtPath<SceneAsset>("Assets/Scenes/MainMenu.unity");
     }
 
     [MenuItem("Tools/Red Sand/Open Weather Test Range")]
