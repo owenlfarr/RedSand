@@ -108,7 +108,7 @@ MonoBehaviour:
   footstep: {fileID: 8300000, guid: 4196b091726c4531a75fc8934407f4f4, type: 3}
   footstepNearDistance: 2
   footstepFarDistance: 35
-  footstepVolume: 0.403
+  footstepVolume: 0.8
   StepSequence:
     m_InternalValue: 0
   roamAnimation: {fileID: 7400000, guid: ef77d1cf97b832244aa0c5931773eef6, type: 2}

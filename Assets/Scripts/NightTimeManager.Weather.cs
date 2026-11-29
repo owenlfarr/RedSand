@@ -9,7 +9,7 @@ internal enum NightWeather : byte { None, DustFront, StaticStorm, Crosswind, Met
 internal struct WeatherSnapshot : INetworkSerializable, IEquatable<WeatherSnapshot>
 {
     public NightWeather Kind;
-    public Vector3 Start, End;
+    public Vector3 Start, End, StormFocus;
     public double StartsAt, EndsAt;
     public int Seed;
     public bool SampleTaken;
@@ -17,14 +17,14 @@ internal struct WeatherSnapshot : INetworkSerializable, IEquatable<WeatherSnapsh
     {
         s.SerializeValue(ref Kind);
         s.SerializeValue(ref Start);
-        s.SerializeValue(ref End);
+        s.SerializeValue(ref End); s.SerializeValue(ref StormFocus);
         s.SerializeValue(ref StartsAt);
         s.SerializeValue(ref EndsAt);
         s.SerializeValue(ref Seed);
         s.SerializeValue(ref SampleTaken);
     }
     public bool Equals(WeatherSnapshot other) => Kind == other.Kind && Start.Equals(other.Start) &&
-        End.Equals(other.End) && StartsAt == other.StartsAt && EndsAt == other.EndsAt &&
+        End.Equals(other.End) && StormFocus.Equals(other.StormFocus) && StartsAt == other.StartsAt && EndsAt == other.EndsAt &&
         Seed == other.Seed && SampleTaken == other.SampleTaken;
 
     public Vector3 Center(double now) =>
@@ -50,8 +50,7 @@ public partial class NightTimeManager
         var state = Weather;
         Vector3 offset = player.transform.position - state.Center(WeatherTime);
         var axis = Vector3.ProjectOnPlane(state.End - state.Start, Vector3.up).normalized;
-        return Mathf.Abs(Vector3.Dot(offset, Vector3.Cross(Vector3.up, axis))) < 112f
-            ? 1f - Mathf.Clamp01(Mathf.Abs(Vector3.Dot(offset, axis)) / 40f) : 0;
+        return 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-15f, 50f, Vector3.Dot(offset, axis)));
     }
 
     internal static float HourlyWeatherChance(int night) => night switch
@@ -65,6 +64,15 @@ public partial class NightTimeManager
         else offlineWeather = value;
     }
 
+#if UNITY_EDITOR
+    internal void SetEditorWeather(WeatherSnapshot value)
+    {
+        weatherFlingTargets.Clear();
+        dustHitPower = false;
+        SetWeather(value);
+    }
+#endif
+
     private void RollHourlyWeather()
     {
         if (!NightTransition.IsNightScene(gameObject.scene.name) || NightEnded || WeatherReserved ||
@@ -73,40 +81,58 @@ public partial class NightTimeManager
             UnityEngine.Random.value >= HourlyWeatherChance(RadarWearRules.NightNumber(gameObject.scene.name))) return;
 
         var kind = (NightWeather)UnityEngine.Random.Range(1, 6);
-        var power = PowerSystem.Instance?.powerBoxTransform;
-        Vector3 origin = power != null ? power.position : transform.position;
-        foreach (var exit in FindObjectsByType<TeleportOnTouch>(FindObjectsSortMode.None))
-            if (exit.gameObject.scene == gameObject.scene && exit.enableFlashlightOnTeleport && exit.teleportDestination != null)
-            {
-                if (power == null || kind != NightWeather.DustFront || UnityEngine.Random.Range(0, 2) == 0)
-                    origin = exit.teleportDestination.position;
-                break;
-            }
-        Vector3 axis = Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0) * Vector3.forward;
-        Vector3 center = origin;
-        if (kind == NightWeather.Tornado || kind == NightWeather.MeteorShower) center += axis * 36f;
-        Vector3 start = center;
-        Vector3 end = center;
-        if (kind == NightWeather.DustFront || kind == NightWeather.Tornado)
+        if (!BunkerTablet.TryGetMapBounds(gameObject.scene, out var min, out var max)) return;
+        Vector3 start = new Vector3(UnityEngine.Random.Range(min.x, max.x), 0, UnityEngine.Random.Range(min.y, max.y));
+        Vector3 focus = start;
+        int exposedCount = 0;
+        foreach (var player in FindObjectsByType<PlayerController>(FindObjectsSortMode.None))
         {
-            if (kind == NightWeather.Tornado) axis = Vector3.Cross(Vector3.up, axis);
-            start -= axis * 70f;
-            end += axis * 70f;
+            if (player.gameObject.scene == gameObject.scene && WeatherExposed(player) &&
+                UnityEngine.Random.Range(0, ++exposedCount) == 0)
+                focus = player.transform.position;
+        }
+        if ((kind == NightWeather.Tornado || kind == NightWeather.MeteorShower) && exposedCount > 0 && UnityEngine.Random.value < .5f)
+        {
+            var offset = UnityEngine.Random.insideUnitCircle * 70f;
+            start = new Vector3(Mathf.Clamp(focus.x + offset.x, min.x, max.x), 0,
+                Mathf.Clamp(focus.z + offset.y, min.y, max.y));
+        }
+        Vector3 end = start;
+        Vector3 axis = Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0) * Vector3.forward;
+        if (kind == NightWeather.StaticStorm)
+        {
+            start = new Vector3(min.x, 0, min.y);
+            end = new Vector3(max.x, 0, max.y);
+        }
+        else if (kind == NightWeather.DustFront)
+        {
+            Vector3 center = new Vector3((min.x + max.x) * .5f, 0, (min.y + max.y) * .5f);
+            float reach = .5f * (Mathf.Abs(axis.x) * (max.x - min.x) + Mathf.Abs(axis.z) * (max.y - min.y)) + 50f;
+            start = center - axis * reach;
+            end = center + axis * reach;
+        }
+        else if (kind == NightWeather.Tornado)
+        {
+            end = start + axis * 140f;
+            end.x = Mathf.Clamp(end.x, min.x, max.x);
+            end.z = Mathf.Clamp(end.z, min.y, max.y);
         }
         double begins = WeatherTime + WeatherWarningSeconds;
         weatherFlingTargets.Clear();
         dustHitPower = false;
         SetWeather(new WeatherSnapshot
         {
-            Kind = kind, Start = WeatherGround(start), End = WeatherGround(end),
+            Kind = kind, Start = WeatherGround(start), End = WeatherGround(end), StormFocus = focus,
             StartsAt = begins, EndsAt = begins + (kind == NightWeather.MeteorShower ? 34 : 42),
             Seed = UnityEngine.Random.Range(1, int.MaxValue)
         });
     }
 
-    internal static Vector3 WeatherGround(Vector3 point)
+    internal static Vector3 WeatherGround(Vector3 point) => WeatherGround(point, Terrain.activeTerrains);
+
+    internal static Vector3 WeatherGround(Vector3 point, Terrain[] terrains)
     {
-        foreach (var terrain in Terrain.activeTerrains)
+        foreach (var terrain in terrains)
         {
             Vector3 offset = point - terrain.transform.position;
             Vector3 size = terrain.terrainData.size;
@@ -122,8 +148,14 @@ public partial class NightTimeManager
     internal static Vector3 MeteorImpact(WeatherSnapshot state, int index)
     {
         var random = new System.Random(state.Seed + index);
-        return WeatherGround(state.Start + new Vector3((float)(random.NextDouble() - .5) * 70f, 0f,
-            (float)(random.NextDouble() - .5) * 70f));
+        Vector3 point = state.Start + new Vector3((float)(random.NextDouble() - .5) * 70f, 0f,
+            (float)(random.NextDouble() - .5) * 70f);
+        if (Instance != null && BunkerTablet.TryGetMapBounds(Instance.gameObject.scene, out var min, out var max))
+        {
+            point.x = Mathf.Clamp(point.x, min.x, max.x);
+            point.z = Mathf.Clamp(point.z, min.y, max.y);
+        }
+        return WeatherGround(point);
     }
 
     private void UpdateWeather()
@@ -149,7 +181,8 @@ public partial class NightTimeManager
         if (!ownsWeather || now < state.StartsAt) return;
         if (state.Kind == NightWeather.DustFront && !dustHitPower &&
             PowerSystem.Instance is { } power && power.powerBoxTransform != null &&
-            Vector3.Distance(state.Center(now), power.powerBoxTransform.position) < 15f)
+            Vector3.Dot(power.powerBoxTransform.position - state.Center(now),
+                Vector3.ProjectOnPlane(state.End - state.Start, Vector3.up).normalized) <= 0f)
         {
             dustHitPower = true;
             power.TriggerWeatherOutage();

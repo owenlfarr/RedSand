@@ -160,6 +160,9 @@ public partial class NightTimeManager : NetworkBehaviour
     void Update()
     {
         UpdateWeather();
+#if UNITY_EDITOR
+        if (WeatherRangeController.Active) return;
+#endif
         PresentCoinVote();
         if (NightTransition.BlocksGameplay) return;
         if (!IsNetworkSessionActive())
@@ -220,6 +223,7 @@ public partial class NightTimeManager : NetworkBehaviour
         }
         else
         {
+            RollCameraFailures();
             RollHourlyWeather();
         }
     }

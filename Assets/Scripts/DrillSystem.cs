@@ -166,6 +166,15 @@ public sealed partial class DrillSystem : NetworkBehaviour
         if(Online)return stockpile!=null && stockpile.TrySpendMetal(amount);
         var state=offline;state.Metal-=amount;Commit(state);return true;
     }
+    internal bool TryPayCameraRepair()
+    {
+        if (!Authority || Current.Metal < 5 || Current.Gold < 1) return false;
+        var state = Current;
+        state.Metal -= 5;
+        state.Gold--;
+        Commit(state);
+        return true;
+    }
     internal void AwardWeatherPlasma()
     {
         if (!Authority) return;

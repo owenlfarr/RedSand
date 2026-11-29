@@ -17,9 +17,12 @@ internal sealed class NightWeatherPresentation : IDisposable
     private readonly Image tint;
     private readonly Image accentBar, progressBar;
     private int displayedSeconds = -1;
-    private readonly AudioSource wind;
+    private readonly AudioSource wind, thunder;
     private readonly Light darkFlash;
-    private AudioClip windClip;
+    private AudioClip windClip, thunderClip;
+    private NightWeather windKind;
+    private readonly MeteorStrike[] shower = new MeteorStrike[MeteorCount];
+    private int thunderBeat = -1;
     private readonly List<Vector3> vertices = new List<Vector3>(5600);
     private readonly List<Color> colors = new List<Color>(5600);
     private readonly List<Vector2> uv = new List<Vector2>(5600);
@@ -96,7 +99,11 @@ internal sealed class NightWeatherPresentation : IDisposable
         phase.characterSpacing = 2f;
         timer = Label(card.transform, font, 26, new Vector2(222, -8), 100, Ink, TextAlignmentOptions.Center);
         wind = root.AddComponent<AudioSource>();
+        thunder = root.AddComponent<AudioSource>();
+        thunder.playOnAwake = false;
+        thunder.priority = 15;
         wind.loop = true;
+        wind.priority = 56;
         wind.playOnAwake = false;
         wind.spatialBlend = 0;
         darkFlash = new GameObject("Weather light").AddComponent<Light>();
@@ -149,7 +156,7 @@ internal sealed class NightWeatherPresentation : IDisposable
             ? player.playerCamera.GetComponent<Camera>() : Camera.main;
         bool outside = NightTimeManager.WeatherExposed(player);
         Light flashlight = outside && player.TryGetComponent<OxygenSystem>(out var oxygen) ? oxygen.WeatherFlashlight : null;
-        DrawFrame(state, now, camera, outside, flashlight);
+        DrawFrame(state, now, camera, outside, flashlight, player);
         if (outside && state.Kind == NightWeather.MeteorShower && !state.SampleTaken && now >= state.StartsAt + 10 &&
             Vector3.Distance(player.transform.position, impacts[0]) <= 4f)
         {
@@ -157,14 +164,15 @@ internal sealed class NightWeatherPresentation : IDisposable
             detail.color = phase.color;
             if (Input.GetKeyDown(KeyCode.F)) collect();
         }
-        UpdateWind(state.Kind, now >= state.StartsAt && outside);
     }
 
-    internal void DrawFrame(WeatherSnapshot state, double now, Camera camera, bool outside, Light flashlight = null)
+    internal void DrawFrame(WeatherSnapshot state, double now, Camera camera, bool outside, Light flashlight = null, PlayerController listener = null)
     {
         root.SetActive(true);
         if (loadedSeed != state.Seed)
         {
+            ClearShower();
+            thunderBeat = -1;
             loadedSeed = state.Seed;
             var random = new System.Random(state.Seed);
             for (int i = 0; i < noise.Length; i++) noise[i] = (float)random.NextDouble();
@@ -215,14 +223,17 @@ internal sealed class NightWeatherPresentation : IDisposable
             switch (state.Kind)
             {
                 case NightWeather.DustFront: Dust(state, center, elapsed, outside); break;
-                case NightWeather.StaticStorm: Static(state, elapsed, outside); break;
+                case NightWeather.StaticStorm: Static(state, elapsed, outside, listener); break;
                 case NightWeather.Crosswind: Crosswind(state, elapsed, outside); break;
-                case NightWeather.MeteorShower: Meteors(state, elapsed); break;
+                case NightWeather.MeteorShower: Meteors(state, elapsed, now); break;
                 case NightWeather.Tornado: Funnel(center, elapsed, camera, flashlight); break;
             }
-            if (flashlight != null && flashlight.isActiveAndEnabled) FlashlightShaft(flashlight);
+            if (flashlight != null && flashlight.isActiveAndEnabled) LightAirborneParticles(flashlight);
             if (!outside) darkFlash.enabled = false;
         }
+        if (Application.isPlaying) UpdateWind(state.Kind, elapsed >= 0, outside, elapsed);
+        material.SetFloat("_ParticleMode", state.Kind == NightWeather.StaticStorm ? 2f :
+            state.Kind == NightWeather.DustFront || state.Kind == NightWeather.Crosswind ? 1f : 0f);
         mesh.Clear();
         mesh.SetVertices(vertices);
         mesh.SetColors(colors);
@@ -230,7 +241,7 @@ internal sealed class NightWeatherPresentation : IDisposable
         mesh.SetTriangles(triangles, 0);
     }
 
-    private void FlashlightShaft(Light flashlight)
+    private void LightAirborneParticles(Light flashlight)
     {
         Vector3 direction = flashlight.transform.forward;
         Vector3 origin = flashlight.transform.position;
@@ -241,7 +252,7 @@ internal sealed class NightWeatherPresentation : IDisposable
         float spread = Mathf.Tan(flashlight.spotAngle * .5f * Mathf.Deg2Rad);
         Color lit = Color.Lerp(flashlight.color, new Color(1f, .78f, .48f), .23f);
 
-        // Light the dust already in the cone and draw soft haze inside the beam.
+        // Illuminate the moving particles inside the unobstructed flashlight cone.
         for (int i = 0; i < vertices.Count; i += 4)
         {
             var center = (vertices[i] + vertices[i + 2]) * .5f - origin;
@@ -258,16 +269,6 @@ internal sealed class NightWeatherPresentation : IDisposable
             }
         }
 
-        var beamRight = flashlight.transform.right;
-        var beamUp = flashlight.transform.up;
-        for (int slice = 1; slice <= 14; slice++)
-        {
-            float fraction = slice / 15f;
-            float depth = Mathf.Lerp(1.35f, reach, fraction);
-            float size = depth * spread * .55f;
-            lit.a = .013f * Mathf.Sin(fraction * Mathf.PI) * Mathf.Clamp01(flashlight.intensity);
-            Quad(origin + direction * depth, beamRight * size, beamUp * size, lit);
-        }
     }
 
     private void LightWeather(Vector3 position, Color color, float intensity, float range)
@@ -282,100 +283,172 @@ internal sealed class NightWeatherPresentation : IDisposable
 
     private void Dust(WeatherSnapshot state, Vector3 center, float t, bool outside)
     {
-        Vector3 direction = (state.End - state.Start).normalized;
-        Vector3 cross = Vector3.Cross(Vector3.up, direction);
-        float proximity = 1f - Mathf.Clamp01(Mathf.Abs(Vector3.Dot(cameraPosition - center, direction)) / 40f);
-        if (outside && Vector3.Distance(cameraPosition, center) < 165)
-            tint.color = new Color(.69f, .23f, .10f, proximity * .49f);
-        for (int i = 0; i < 245; i++)
+        if (!outside) return;
+        Vector3 direction = Vector3.ProjectOnPlane(state.End - state.Start, Vector3.up).normalized;
+        float density = 1f - Mathf.SmoothStep(0f, 1f,
+            Mathf.InverseLerp(-15f, 50f, Vector3.Dot(cameraPosition - center, direction)));
+        if (density < .01f) return;
+        GroundGusts(direction, t, density, true);
+    }
+
+    internal static Vector3 StrikeGround(WeatherSnapshot state, float x, float z)
+    {
+        // Campaign storms carry the map corners; the editor range supplies a nearby focal point.
+        Vector3 point = state.Start == state.End
+            ? state.Start + new Vector3((x - .5f) * 80f, 0, (z - .5f) * 80f)
+            : new Vector3(Mathf.Lerp(state.Start.x, state.End.x, x), 0, Mathf.Lerp(state.Start.z, state.End.z, z));
+        return NightTimeManager.WeatherGround(point);
+    }
+
+    private void Static(WeatherSnapshot state, float t, bool outside, PlayerController listener)
+    {
+        const float period = 4.6f, descent = .52f;
+        int beat = Mathf.FloorToInt(t / period);
+        float age = t - beat * period - (.15f + N(beat, 4) * .85f);
+        if (age < 0) return;
+        int id = beat * 31;
+        Vector3 impact = StrikeGround(state, N(id, 0), N(id, 1));
+        if (state.Start != state.End && beat % 2 == 0)
         {
-            float drift = Mathf.Repeat(N(i, 0) + t * .035f, 1) - .5f;
-            Vector3 p = center + cross * (drift * 225) + direction * ((N(i, 1) - .5f) * 36) +
-                Vector3.up * (2 + N(i, 2) * 32);
-            Billboard(p, 7 + N(i, 3) * 18, 3 + N(i, 4) * 14,
-                new Color(.68f + N(i, 5) * .21f, .23f + N(i, 6) * .14f, .10f, .14f));
+            Vector3 near = state.StormFocus + new Vector3((N(id, 0) - .5f) * 140f, 0, (N(id, 1) - .5f) * 140f);
+            near.x = Mathf.Clamp(near.x, state.Start.x, state.End.x);
+            near.z = Mathf.Clamp(near.z, state.Start.z, state.End.z);
+            impact = NightTimeManager.WeatherGround(near);
+        }
+        float distance = Vector3.Distance(cameraPosition, impact);
+        float arrival = descent + Mathf.Clamp(distance / 343f, .035f, 2.25f);
+        float strength = Mathf.Lerp(.18f, 1f, 1f / (1f + distance / 125f)) * (outside ? 1f : .43f);
+        if (Application.isPlaying && age >= arrival && age < arrival + .75f && thunderBeat != beat)
+        {
+            thunderBeat = beat;
+            if (thunderClip == null) thunderClip = CreateThunder();
+            thunder.panStereo = Mathf.Clamp(Vector3.Dot((impact - cameraPosition).normalized, right), -.8f, .8f);
+            thunder.PlayOneShot(thunderClip, strength);
+            if (listener != null) listener.ShakeFromThunder(strength);
+        }
+
+        if (age > descent + .25f) return;
+        float after = Mathf.Max(0, age - descent);
+        float flash = age < descent ? .8f : Mathf.Exp(-after * 12f);
+        if (outside && age >= descent)
+        {
+            tint.color = new Color(.60f, .71f, .95f, flash * strength * .32f);
+            LightWeather(impact + Vector3.up * 12, new Color(.68f, .8f, 1f), 18f * flash, 145f);
+        }
+
+        const int segments = 24;
+        float progress = Mathf.Clamp01(age / descent);
+        float head = segments * progress * (.7f + .3f * progress);
+        Vector3 cloud = impact + new Vector3((N(id, 5) - .5f) * 82f, 126f, (N(id, 6) - .5f) * 65f);
+        Vector3 previous = cloud;
+        for (int j = 1; j <= Mathf.CeilToInt(head); j++)
+        {
+            float f = j / (float)segments;
+            Vector3 point = Vector3.Lerp(cloud, impact, f) + Mathf.Sin(f * Mathf.PI) * 13f *
+                new Vector3(N(id+j, 2)-.5f, 0, N(id+j, 3)-.5f);
+            Vector3 tip = Vector3.Lerp(previous, point, Mathf.Clamp01(head - j + 1));
+            Streak(previous, tip, .57f, new Color(.4f, .58f, 1f, flash * .45f));
+            Streak(previous, tip, .17f, new Color(.91f, .96f, 1f, flash));
+            if (j % 5 == 0 && head > j)
+            {
+                Vector3 elbow = point + new Vector3((N(id+j, 5)-.5f)*20f,-5f,4f);
+                float branch = Mathf.Clamp01((head-j)/2f);
+                Streak(point, Vector3.Lerp(point, elbow, branch), .11f, new Color(.7f,.82f,1f,flash));
+                if (branch >= 1f) Streak(elbow, elbow + (elbow-point)*.8f + Vector3.down*3f,
+                    .065f, new Color(.67f,.78f,1f,flash*.7f));
+            }
+            previous = point;
         }
     }
 
-    private void Static(WeatherSnapshot state, float t, bool outside)
+    private static AudioClip CreateThunder()
     {
-        int beat = Mathf.FloorToInt(t / 2.6f);
-        float pulse = Mathf.Repeat(t, 2.6f);
-        if (outside && pulse < .42f) tint.color = new Color(.29f, .53f, 1, (1f - pulse / .42f) * .29f);
-        for (int i = 0; i < 8; i++)
+        const int rate = 22050;
+        var samples = new float[rate * 3];
+        var random = new System.Random(171);
+        float low = 0;
+        for (int i = 0; i < samples.Length; i++)
         {
-            Vector3 pos = state.Start + new Vector3((N(i, 0) - .5f) * 160, 55 + N(i, 1) * 13, (N(i, 2) - .5f) * 150);
-            Billboard(pos, 35, 14, new Color(.21f, .37f, .63f, .18f));
+            float t = (float)i / rate;
+            float noise = (float)random.NextDouble() * 2 - 1;
+            low = Mathf.Lerp(low, noise, .055f);
+            float crack = noise * Mathf.Exp(-t * 19f);
+            float roll = Mathf.Sin(2f * Mathf.PI * (48f*t - 3f*t*t)) * .63f + low * 1.7f;
+            samples[i] = Mathf.Clamp(crack + roll * Mathf.Exp(-t * 1.45f), -1f, 1f)
+                * Mathf.Clamp01(t * 700f) * Mathf.Clamp01((3f-t)*8f);
         }
-        if (pulse >= .46f) return;
-        int seed = beat % 90;
-        for (int bolt = 0; bolt < 3; bolt++)
-        {
-            int id = seed + bolt * 71;
-            Vector3 basePoint = state.Start + new Vector3((N(id, 0) - .5f) * 114, 0, (N(id, 1) - .5f) * 90);
-            if (bolt == 0)
-                LightWeather(basePoint + Vector3.up * 17, new Color(.42f, .61f, 1f),
-                    3.4f * (1f - pulse / .46f), 90f);
-            Vector3 previous = basePoint + Vector3.up * (52 + bolt * 9);
-            for (int step = 1; step <= 9; step++)
-            {
-                Vector3 next = basePoint + new Vector3((N(id + step, 2) - .5f) * 14,
-                    (52 + bolt * 9) * (1 - step / 9f), (N(id + step, 3) - .5f) * 11);
-                Streak(previous, next, .32f, new Color(.55f, .72f, 1, .92f));
-                previous = next;
-            }
-        }
+        var clip = AudioClip.Create("Thunder crack and rolling bass", samples.Length, 1, rate, false);
+        clip.SetData(samples, 0);
+        return clip;
     }
 
     private void Crosswind(WeatherSnapshot state, float t, bool outside)
     {
         if (!outside) return;
-        Vector3 windAxis = Quaternion.Euler(0, state.Seed % 360, 0) * Vector3.forward;
-        Vector3 cross = Vector3.Cross(Vector3.up, windAxis);
-        tint.color = new Color(.53f, .35f, .24f, .1f);
-        for (int i = 0; i < 280; i++)
+        Vector3 axis = Quaternion.Euler(0, state.Seed % 360, 0) * Vector3.forward;
+        GroundGusts(axis, t, .8f, false);
+    }
+
+    private void GroundGusts(Vector3 axis, float t, float density, bool dust)
+    {
+        Vector3 side = Vector3.Cross(Vector3.up, axis);
+        var terrains = Terrain.activeTerrains;
+        var origin = NightTimeManager.WeatherGround(cameraPosition, terrains);
+
+        for (int i = 0; i < 24; i++)
         {
-            float slide = Mathf.Repeat(N(i, 0) + t * (.24f + N(i, 4) * .14f), 1) - .5f;
-            Vector3 p = cameraPosition + windAxis * (slide * 83) + cross * ((N(i, 1) - .5f) * 63) +
-                Vector3.up * ((N(i, 2) - .45f) * 12f);
-            Streak(p, p - windAxis * (2.3f + N(i, 3) * 7.2f), .08f + .13f * N(i, 5),
-                new Color(.92f, .75f, .53f, .25f + N(i, 6) * .3f));
+            float across = (N(i, 2) - .5f) * 65f;
+            float along = (Mathf.Repeat(N(i, 1) + t * (.16f + N(i, 3) * .09f), 1f) - .5f) * 85f;
+            Vector3 start = origin + side * across + axis * along;
+            Vector3 finish = start - axis * (8f + N(i, 4) * 8f) + side * Mathf.Sin(t * 2f + across) * 1.1f;
+            start = NightTimeManager.WeatherGround(start, terrains);
+            finish = NightTimeManager.WeatherGround(finish, terrains);
+            start.y += .38f + N(i, 6) * .45f;
+            finish.y += .24f;
+            Streak(start, finish, .48f + N(i, 5) * .55f,
+                new Color(.36f, .25f, .17f, density * (.12f + N(i, 0) * .13f)));
+        }
+        for (int i = 0; i < 230; i++)
+        {
+            float across = (N(i, 1) - .5f) * 73f;
+            float drift = (Mathf.Repeat(N(i, 0) + t * (.23f + N(i, 3) * .16f), 1f) - .5f) * 86f;
+            float gust = .55f + .45f * Mathf.Sin(across * .29f + drift * .06f - t * 2.5f);
+            Vector3 p = origin + axis * drift + side * across;
+            p = NightTimeManager.WeatherGround(p, terrains);
+            p.y += .18f + N(i, 2) * N(i, 2) * 4f;
+            if ((p - cameraPosition).sqrMagnitude < 4f) continue;
+            float opacity = density * gust * (dust ? .28f : .37f);
+            var shade = dust ? new Color(.34f, .18f, .11f, opacity) : new Color(.55f, .43f, .33f, opacity);
+            Vector3 tip = p - axis * (.8f + N(i, 4) * 3.7f);
+            tip.y += (N(i, 5) - .5f) * .65f;
+            Streak(p, tip, .018f + .063f * N(i, 6), shade);
         }
     }
 
-    private void Meteors(WeatherSnapshot state, float t)
+    private void Meteors(WeatherSnapshot state, float t, double now)
     {
+        if (!Application.isPlaying) return;
+        var prefab = Resources.Load<GameObject>("BurningMeteor");
+        if (prefab == null) return;
         for (int i = 0; i < impacts.Length; i++)
         {
-            Vector3 impact = impacts[i];
-            float age = t - (10f + i * 3.2f);
-            if (age >= -4.5f && age < 0)
-            {
-                Vector3 trajectory = new Vector3(51, 104, -35);
-                Vector3 head = impact + trajectory * (-age / 4.5f);
-                Streak(head + trajectory.normalized * 29, head, 1.2f, new Color(1, .35f, .09f, .68f));
-                Streak(head + trajectory.normalized * 17, head, .38f, new Color(1, .82f, .51f, .95f));
-                Billboard(head, 1.4f, 1.4f, new Color(1, .68f, .22f, 1));
-            }
-            if (age < 0 || age > 5) continue;
-            if (age < .65f)
-                LightWeather(impact + Vector3.up * 2.5f, new Color(1f, .31f, .095f),
-                    6f * (1f - age / .65f), 35f);
-            for (int j = 0; j < 26; j++)
-            {
-                float radius = (2 + age * 2.8f) * N(i * 26 + j, 0);
-                float angle = j * 2.4f;
-                Vector3 p = impact + new Vector3(Mathf.Sin(angle) * radius, 1 + age * 1.6f * N(j, 2),
-                    Mathf.Cos(angle) * radius);
-                Billboard(p, 2 + age * .8f, 1.4f + age * .45f,
-                    new Color(.92f, .36f, .12f, .24f * (1 - age / 5)));
-            }
+            float landing = 10f + i * 3.2f;
+            if (shower[i] == null && t >= landing - 4.5f && (t < landing + 1f || i == 0))
+                shower[i] = MeteorStrike.CreateShowerStrike(prefab, root.transform, impacts[i],
+                    now - t + landing, state.Seed + i);
         }
-        if (t >= 10 && !state.SampleTaken)
+    }
+
+    private void ClearShower()
+    {
+        for (int i = 0; i < shower.Length; i++)
         {
-            var position = impacts[0] + Vector3.up * .55f;
-            Billboard(position, 1.3f, 1.1f, new Color(1, .26f, .10f, .8f));
-            Billboard(position, .5f, .5f, new Color(1, .91f, .52f, 1));
+            if (shower[i] != null)
+            {
+                shower[i].gameObject.SetActive(false);
+                Object.Destroy(shower[i].gameObject);
+            }
+            shower[i] = null;
         }
     }
 
@@ -427,9 +500,6 @@ internal sealed class NightWeatherPresentation : IDisposable
 
     private float N(int index, int lane) => noise[(index * 7 + lane) % noise.Length];
 
-    private void Billboard(Vector3 p, float width, float height, Color color) =>
-        Quad(p, right * width * .5f, up * height * .5f, color);
-
     private void Streak(Vector3 start, Vector3 end, float width, Color color)
     {
         Vector3 half = (end - start) * .5f;
@@ -448,32 +518,51 @@ internal sealed class NightWeatherPresentation : IDisposable
         triangles.Add(index); triangles.Add(index + 2); triangles.Add(index + 3);
     }
 
-    private void UpdateWind(NightWeather kind, bool outside)
+    private void UpdateWind(NightWeather kind, bool active, bool outside, float elapsed)
     {
-        bool audible = outside && (kind == NightWeather.DustFront || kind == NightWeather.Crosswind || kind == NightWeather.Tornado);
-        if (!audible) { if (wind.isPlaying) wind.Stop(); return; }
-        if (windClip == null)
+        if (!active)
         {
-            const int rate = 16000;
-            var samples = new float[rate * 3];
-            var random = new System.Random(250);
-            float filtered = 0;
+            if (wind.isPlaying) wind.Stop();
+            return;
+        }
+        if (windClip == null || windKind != kind)
+        {
+            if (windClip != null) Object.Destroy(windClip);
+            windKind = kind;
+            const int rate = 22050;
+            var samples = new float[rate * 4];
+            var random = new System.Random(250 + (int)kind);
+            float low = 0f, mid = 0f;
             for (int i = 0; i < samples.Length; i++)
             {
-                filtered = Mathf.Lerp(filtered, (float)random.NextDouble() * 2 - 1, .075f);
-                samples[i] = filtered * Mathf.Sin(Mathf.PI * i / samples.Length) * .55f;
+                float raw = (float)random.NextDouble() * 2f - 1f;
+                low = Mathf.Lerp(low, raw, .026f);
+                mid = Mathf.Lerp(mid, raw, .21f);
+                float time = (float)i / rate;
+                float rumble = kind == NightWeather.Tornado ? Mathf.Sin(time * 2f * Mathf.PI * 43f) * .11f : 0f;
+                float window = Mathf.Clamp01(Mathf.Min(time, 4f - time) * 14f);
+                samples[i] = Mathf.Clamp(low * 2.9f + mid * .44f + raw * .055f + rumble, -.93f, .93f) * window;
             }
-            windClip = AudioClip.Create("Weather wind", samples.Length, 1, rate, false);
+            windClip = AudioClip.Create(kind + " ambience", samples.Length, 1, rate, false);
             windClip.SetData(samples, 0);
             wind.clip = windClip;
         }
-        wind.volume = kind == NightWeather.Tornado ? .62f : .44f;
+        float strength = kind switch
+        {
+            NightWeather.Tornado => .86f,
+            NightWeather.DustFront => .74f,
+            NightWeather.Crosswind => .66f,
+            NightWeather.StaticStorm => .46f,
+            _ => .29f
+        };
+        wind.volume = (outside ? strength : strength * .33f) * (.84f + .16f * Mathf.Sin(elapsed * 2.6f));
         if (!wind.isPlaying) wind.Play();
     }
 
     internal void Hide()
     {
         if (wind.isPlaying) wind.Stop();
+        if (Application.isPlaying) ClearShower();
         root.SetActive(false);
     }
 
@@ -485,5 +574,6 @@ internal sealed class NightWeatherPresentation : IDisposable
         Object.Destroy(vortexBounds);
         Object.Destroy(vortexMaterial);
         if (windClip != null) Object.Destroy(windClip);
+        if (thunderClip != null) Object.Destroy(thunderClip);
     }
 }

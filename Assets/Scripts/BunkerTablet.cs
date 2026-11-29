@@ -130,7 +130,7 @@ public class BunkerTablet : MonoBehaviour
             : bunkerArrowWaypoint == null ? "NO WAYPOINT SIGNAL" : "LEFT CLICK TO SCAN";
     }
 
-    static bool TryGetMapBounds(Scene scene, out Vector2 min, out Vector2 max)
+    internal static bool TryGetMapBounds(Scene scene, out Vector2 min, out Vector2 max)
     {
         min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
         max = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
@@ -278,5 +278,3 @@ public class BunkerTablet : MonoBehaviour
         if (glassMaterial != null) Destroy(glassMaterial);
     }
 }
-
-

@@ -102,7 +102,7 @@ public sealed class LaunchScreen : MonoBehaviour
 
     private IEnumerator Play()
     {
-        const float displayTime = 2.15f;
+        const float displayTime = 5.15f;
         for (float elapsed = 0f; elapsed < displayTime; elapsed += VisibleFrameTime)
         {
             artwork.alpha = Ease(elapsed / 0.34f);

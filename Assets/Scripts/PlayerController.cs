@@ -204,7 +204,7 @@ public class PlayerController : NetworkBehaviour
 
         UpdateBunkerVentilation();
         if (nextWoodCreak == 0f)
-            nextWoodCreak = Time.time + Random.Range(25f, 50f);
+            nextWoodCreak = Time.time + Random.Range(60f, 120f);
         if (Time.time < nextWoodCreak)
             return;
 
@@ -212,16 +212,22 @@ public class PlayerController : NetworkBehaviour
         {
             woodAmbience = gameObject.AddComponent<AudioSource>();
             woodAmbience.playOnAwake = false;
+            woodAmbience.loop = false;
             woodAmbience.spatialBlend = 0f;
             woodAmbience.volume = 0.16f;
             woodAmbience.clip = Resources.Load<AudioClip>("OccasionalWoodCreak");
         }
 
+        float duration = 0f;
         if (woodAmbience.clip != null)
-            woodAmbience.Play();
-
-        float length = woodAmbience.clip != null ? woodAmbience.clip.length : 0f;
-        nextWoodCreak = Time.time + length + Random.Range(45f, 105f);
+        {
+            duration = Mathf.Min(woodAmbience.clip.length, Random.Range(1.5f, 3f));
+            woodAmbience.time = Random.Range(0f, Mathf.Max(0f, woodAmbience.clip.length - duration));
+            double start = AudioSettings.dspTime + .05;
+            woodAmbience.PlayScheduled(start);
+            woodAmbience.SetScheduledEndTime(start + duration);
+        }
+        nextWoodCreak = Time.time + duration + Random.Range(90f, 180f);
     }
 
     private void UpdateBunkerVentilation()
@@ -249,7 +255,7 @@ public class PlayerController : NetworkBehaviour
     private void StopNightAmbience()
     {
         if (bunkerVentilation != null && bunkerVentilation.isPlaying) bunkerVentilation.Stop();
-        if (woodAmbience != null && woodAmbience.isPlaying)
+        if (woodAmbience != null && nextWoodCreak != 0f)
             woodAmbience.Stop();
         nextWoodCreak = 0f;
     }
@@ -297,6 +303,9 @@ public class PlayerController : NetworkBehaviour
         string activeSceneName = SceneManager.GetActiveScene().name;
         bool isMenuScene = activeSceneName == "Menu" || activeSceneName == "MainMenu";
         bool shouldShowCursor = isMenuScene || PlayerSettingsUI.IsGameMenuOpen;
+#if UNITY_EDITOR
+        shouldShowCursor |= WeatherRangeController.MenuOpen;
+#endif
 
         if (shouldShowCursor)
         {
@@ -326,7 +335,10 @@ public class PlayerController : NetworkBehaviour
 
     private bool CanProcessLocalInput()
     {
-        if (PlayerSettingsUI.IsGameMenuOpen) return false;
+#if UNITY_EDITOR
+        if (WeatherRangeController.MenuOpen) return false;
+#endif
+        if (PlayerSettingsUI.IsGameMenuOpen || SCameraNightVisionInteraction.Viewing) return false;
         if (oxygenSystem != null && oxygenSystem.IsDead())
         {
             return false;
@@ -564,13 +576,27 @@ public class PlayerController : NetworkBehaviour
         }
     }
 
+    private float thunderStart = -10f, thunderStrength;
+    internal void ShakeFromThunder(float strength)
+    {
+        thunderStart = Time.unscaledTime;
+        thunderStrength = strength;
+    }
+
     void HandleHeadBob()
     {
+        float age = Time.unscaledTime - thunderStart;
+        Vector3 cameraOffset = externalCameraOffset;
+        if (age < .8f)
+        {
+            float amplitude = .23f * thunderStrength * Mathf.Exp(-age * 5f) * (1f - age / .8f);
+            cameraOffset += new Vector3(Mathf.Sin(age * 94f), Mathf.Cos(age * 73f), Mathf.Sin(age * 51f) * .5f) * amplitude;
+        }
         if (playerCamera == null) return;
 
         if (!enableHeadBob)
         {
-            playerCamera.localPosition = cameraStartPos + new Vector3(0f, landingImpactOffset, 0f) + externalCameraOffset;
+            playerCamera.localPosition = cameraStartPos + new Vector3(0f, landingImpactOffset, 0f) + cameraOffset;
             return;
         }
 
@@ -591,7 +617,7 @@ public class PlayerController : NetworkBehaviour
 
             float tiltZ = -horizontal * tiltAmount;
 
-            Vector3 newPosition = cameraStartPos + new Vector3(bobOffsetX, bobOffsetY + landingImpactOffset, 0f) + externalCameraOffset;
+            Vector3 newPosition = cameraStartPos + new Vector3(bobOffsetX, bobOffsetY + landingImpactOffset, 0f) + cameraOffset;
             playerCamera.localPosition = newPosition;
 
             Quaternion targetRotation = Quaternion.Euler(verticalRotation, 0f, tiltZ);
@@ -601,9 +627,9 @@ public class PlayerController : NetworkBehaviour
         {
             bobTimer = 0f;
 
-            Vector3 targetPos = cameraStartPos + new Vector3(0f, landingImpactOffset, 0f) + externalCameraOffset;
+            Vector3 targetPos = cameraStartPos + new Vector3(0f, landingImpactOffset, 0f) + cameraOffset;
             
-            if (externalCameraOffset.magnitude > 0.001f)
+            if (cameraOffset.magnitude > 0.001f)
             {
                 playerCamera.localPosition = targetPos;
             }
@@ -686,5 +712,3 @@ public class PlayerController : NetworkBehaviour
         GetComponent<PlayerBodyAnimator>()?.PlayDanceFromNetwork();
     }
 }
-
-

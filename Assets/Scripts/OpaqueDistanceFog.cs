@@ -57,7 +57,8 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
         float start = Mathf.Lerp(fogStart, 7f, dust);
         material.SetFloat("_FogStart", start);
         material.SetFloat("_FogEnd", Mathf.Max(start + 1f, Mathf.Lerp(fogEnd, 33f, dust)));
-        material.SetColor("_FogColor", Color.Lerp(Color.black, new Color(.24f, .09f, .045f), dust));
+        material.SetColor("_FogColor", Color.Lerp(Color.black, new Color(.053f, .024f, .014f), dust));
+        material.SetFloat("_DustDensity", dust);
         int samples=view.allowMSAA?Mathf.Max(1,view.targetTexture!=null?view.targetTexture.antiAliasing:QualitySettings.antiAliasing):1;
         var meteor=RenderTexture.GetTemporary(source.width,source.height,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Default,samples);
         try{

@@ -23,7 +23,7 @@ public sealed class RockThrower:MonoBehaviour
     bool Living(){var life=GetComponent<OxygenSystem>();var networkLife=GetComponent<NetworkOxygenState>();return (life==null||!life.IsDead())&&(!Online||networkLife!=null&&!networkLife.IsDead.Value);}
     void Update(){
         if(!Local){if(heldCamera!=null)heldCamera.gameObject.SetActive(false);if(heldRock!=null)heldRock.SetActive(false);if(hud!=null)hud.gameObject.SetActive(false);return;}
-        bool available=BlindLungeMonster.Instance!=null&&(!Online||BlindLungeMonster.Instance.IsSpawned)&&Living()&&player.enabled;
+        bool available=!SCameraNightVisionInteraction.Viewing && BlindLungeMonster.Instance!=null&&(!Online||BlindLungeMonster.Instance.IsSpawned)&&Living()&&player.enabled;
         if(!available){CancelSearch();if(hud!=null)hud.gameObject.SetActive(false);if(heldRock!=null)heldRock.SetActive(false);if(heldCamera!=null)heldCamera.gameObject.SetActive(false);return;}
         if(hud==null&&available)BuildHud();if(hud==null)return;
         hud.gameObject.SetActive(available&&!PlayerSettingsUI.IsGameMenuOpen);if(!available)return;
