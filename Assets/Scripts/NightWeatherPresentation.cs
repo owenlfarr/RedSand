@@ -21,7 +21,8 @@ internal sealed class NightWeatherPresentation : IDisposable
     private readonly Light darkFlash;
     private AudioClip windClip, thunderClip;
     private NightWeather windKind;
-    private readonly MeteorStrike[] shower = new MeteorStrike[MeteorCount];
+    private readonly GameObject meteorRoot;
+    private readonly List<(ShowerImpact Impact, MeteorStrike Strike)> shower = new();
     private int thunderBeat = -1;
     private readonly List<Vector3> vertices = new List<Vector3>(5600);
     private readonly List<Color> colors = new List<Color>(5600);
@@ -30,8 +31,6 @@ internal sealed class NightWeatherPresentation : IDisposable
     private readonly float[] noise = new float[2600];
     private Vector3 cameraPosition, right, up;
     private int loadedSeed;
-    private Vector3[] impacts;
-    private const int MeteorCount = 7;
     private static readonly Color32 Ink = new Color32(240, 226, 205, 255);
     private static readonly Color32 SecondaryInk = new Color32(195, 178, 164, 255);
 
@@ -39,6 +38,8 @@ internal sealed class NightWeatherPresentation : IDisposable
     {
         root = new GameObject("Night weather");
         root.transform.SetParent(owner, false);
+        meteorRoot = new GameObject("Meteor shower debris");
+        meteorRoot.transform.SetParent(owner, false);
         var world = new GameObject("Weather particles", typeof(MeshFilter), typeof(MeshRenderer));
         world.transform.SetParent(root.transform, false);
         // Particle coordinates are sampled in world space.
@@ -150,15 +151,16 @@ internal sealed class NightWeatherPresentation : IDisposable
         return label;
     }
 
-    internal void Draw(WeatherSnapshot state, double now, PlayerController player, Action collect)
+    internal void Draw(NightTimeManager night, WeatherSnapshot state, double now, PlayerController player, Action collect)
     {
         var camera = player != null && player.playerCamera != null
             ? player.playerCamera.GetComponent<Camera>() : Camera.main;
         bool outside = NightTimeManager.WeatherExposed(player);
         Light flashlight = outside && player.TryGetComponent<OxygenSystem>(out var oxygen) ? oxygen.WeatherFlashlight : null;
         DrawFrame(state, now, camera, outside, flashlight, player);
-        if (outside && state.Kind == NightWeather.MeteorShower && !state.SampleTaken && now >= state.StartsAt + 10 &&
-            Vector3.Distance(player.transform.position, impacts[0]) <= 4f)
+        if (outside && state.Kind == NightWeather.MeteorShower && !state.SampleTaken &&
+            night.TryGetSampleImpact(out var impact) && now >= impact.LandsAt &&
+            Vector3.Distance(player.transform.position, impact.Point) <= 4f)
         {
             detail.text = "[F] Recover sample  /  +1 plasma";
             detail.color = phase.color;
@@ -171,16 +173,10 @@ internal sealed class NightWeatherPresentation : IDisposable
         root.SetActive(true);
         if (loadedSeed != state.Seed)
         {
-            ClearShower();
             thunderBeat = -1;
             loadedSeed = state.Seed;
             var random = new System.Random(state.Seed);
             for (int i = 0; i < noise.Length; i++) noise[i] = (float)random.NextDouble();
-            if (state.Kind == NightWeather.MeteorShower)
-            {
-                impacts = new Vector3[MeteorCount];
-                for (int i = 0; i < impacts.Length; i++) impacts[i] = NightTimeManager.MeteorImpact(state, i);
-            }
         }
 
         float elapsed = (float)(now - state.StartsAt);
@@ -225,7 +221,6 @@ internal sealed class NightWeatherPresentation : IDisposable
                 case NightWeather.DustFront: Dust(state, center, elapsed, outside); break;
                 case NightWeather.StaticStorm: Static(state, elapsed, outside, listener); break;
                 case NightWeather.Crosswind: Crosswind(state, elapsed, outside); break;
-                case NightWeather.MeteorShower: Meteors(state, elapsed, now); break;
                 case NightWeather.Tornado: Funnel(center, elapsed, camera, flashlight); break;
             }
             if (flashlight != null && flashlight.isActiveAndEnabled) LightAirborneParticles(flashlight);
@@ -425,31 +420,40 @@ internal sealed class NightWeatherPresentation : IDisposable
         }
     }
 
-    private void Meteors(WeatherSnapshot state, float t, double now)
+    internal void SyncMeteors(NightTimeManager night, double now)
     {
-        if (!Application.isPlaying) return;
-        var prefab = Resources.Load<GameObject>("BurningMeteor");
-        if (prefab == null) return;
-        for (int i = 0; i < impacts.Length; i++)
+        int count = night.ShowerImpactCount;
+        for (int i = shower.Count - 1; i >= count; i--)
         {
-            float landing = 10f + i * 3.2f;
-            if (shower[i] == null && t >= landing - 4.5f && (t < landing + 1f || i == 0))
-                shower[i] = MeteorStrike.CreateShowerStrike(prefab, root.transform, impacts[i],
-                    now - t + landing, state.Seed + i);
+            DestroyStrike(shower[i].Strike);
+            shower.RemoveAt(i);
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            var impact = night.GetShowerImpact(i);
+            if (i == shower.Count) shower.Add((impact, null));
+            var rendered = shower[i];
+            if (!rendered.Impact.Equals(impact))
+            {
+                DestroyStrike(rendered.Strike);
+                shower[i] = (impact, null);
+            }
+            else if (rendered.Strike != null) continue;
+
+            if (now < impact.LandsAt - 4.5) continue;
+            var prefab = Resources.Load<GameObject>("BurningMeteor");
+            if (prefab == null) return;
+            shower[i] = (impact, MeteorStrike.CreateShowerStrike(prefab, meteorRoot.transform,
+                impact.Point, impact.LandsAt, impact.Seed));
         }
     }
 
-    private void ClearShower()
+    private static void DestroyStrike(MeteorStrike strike)
     {
-        for (int i = 0; i < shower.Length; i++)
-        {
-            if (shower[i] != null)
-            {
-                shower[i].gameObject.SetActive(false);
-                Object.Destroy(shower[i].gameObject);
-            }
-            shower[i] = null;
-        }
+        if (strike == null) return;
+        strike.gameObject.SetActive(false);
+        Object.Destroy(strike.gameObject);
     }
 
     private static Mesh CreateVortexBounds()
@@ -562,13 +566,13 @@ internal sealed class NightWeatherPresentation : IDisposable
     internal void Hide()
     {
         if (wind.isPlaying) wind.Stop();
-        if (Application.isPlaying) ClearShower();
         root.SetActive(false);
     }
 
     public void Dispose()
     {
         Object.Destroy(root);
+        Object.Destroy(meteorRoot);
         Object.Destroy(mesh);
         Object.Destroy(material);
         Object.Destroy(vortexBounds);

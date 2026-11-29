@@ -72,6 +72,7 @@ public partial class NightTimeManager : NetworkBehaviour
 
     void Awake()
     {
+        networkShowerImpacts = new NetworkList<ShowerImpact>();
         if (Instance == null)
         {
             Instance = this;

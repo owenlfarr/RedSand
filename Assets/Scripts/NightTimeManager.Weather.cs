@@ -31,10 +31,34 @@ internal struct WeatherSnapshot : INetworkSerializable, IEquatable<WeatherSnapsh
         Vector3.Lerp(Start, End, Mathf.Clamp01((float)((now - StartsAt) / (EndsAt - StartsAt))));
 }
 
+internal struct ShowerImpact : INetworkSerializable, IEquatable<ShowerImpact>
+{
+    public Vector3 Point;
+    public double LandsAt;
+    public int Seed;
+
+    public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+    {
+        serializer.SerializeValue(ref Point);
+        serializer.SerializeValue(ref LandsAt);
+        serializer.SerializeValue(ref Seed);
+    }
+
+    public bool Equals(ShowerImpact other) =>
+        Point.Equals(other.Point) && LandsAt == other.LandsAt && Seed == other.Seed;
+}
+
 public partial class NightTimeManager
 {
     internal const float WeatherWarningSeconds = 7f;
     private readonly NetworkVariable<WeatherSnapshot> weatherNetwork = new NetworkVariable<WeatherSnapshot>();
+    private const int ShowerSize = 7;
+    private NetworkList<ShowerImpact> networkShowerImpacts;
+    private readonly List<ShowerImpact> offlineShowerImpacts = new List<ShowerImpact>();
+    internal int ShowerImpactCount => IsNetworkSessionActive() ? networkShowerImpacts.Count : offlineShowerImpacts.Count;
+    internal ShowerImpact GetShowerImpact(int index) =>
+        IsNetworkSessionActive() ? networkShowerImpacts[index] : offlineShowerImpacts[index];
+
     private WeatherSnapshot offlineWeather;
     private NightWeatherPresentation weatherPresentation;
     private readonly HashSet<(ulong Player, int Impact)> weatherFlingTargets = new HashSet<(ulong, int)>();
@@ -60,6 +84,33 @@ public partial class NightTimeManager
 
     private void SetWeather(WeatherSnapshot value)
     {
+        var previous = Weather;
+        bool sameEvent = value.Kind == previous.Kind && value.StartsAt == previous.StartsAt && value.Seed == previous.Seed;
+        if (!sameEvent)
+        {
+            // Keep landed debris for this scene, cancelling only strikes still in flight.
+            double now = WeatherTime;
+            for (int i = ShowerImpactCount - 1; i >= 0 && GetShowerImpact(i).LandsAt > now; i--)
+            {
+                if (IsNetworkSessionActive()) networkShowerImpacts.RemoveAt(i);
+                else offlineShowerImpacts.RemoveAt(i);
+            }
+            if (value.Kind == NightWeather.MeteorShower)
+            {
+                for (int i = 0; i < ShowerSize; i++)
+                {
+                    var impact = new ShowerImpact
+                    {
+                        Point = MeteorImpact(value, i),
+                        LandsAt = value.StartsAt + 10f + i * 3.2f,
+                        Seed = unchecked(value.Seed + i)
+                    };
+                    if (IsNetworkSessionActive()) networkShowerImpacts.Add(impact);
+                    else offlineShowerImpacts.Add(impact);
+                }
+            }
+        }
+
         if (IsNetworkSessionActive()) weatherNetwork.Value = value;
         else offlineWeather = value;
     }
@@ -145,17 +196,26 @@ public partial class NightTimeManager
         return point;
     }
 
-    internal static Vector3 MeteorImpact(WeatherSnapshot state, int index)
+    private Vector3 MeteorImpact(WeatherSnapshot state, int index)
     {
-        var random = new System.Random(state.Seed + index);
-        Vector3 point = state.Start + new Vector3((float)(random.NextDouble() - .5) * 70f, 0f,
-            (float)(random.NextDouble() - .5) * 70f);
-        if (Instance != null && BunkerTablet.TryGetMapBounds(Instance.gameObject.scene, out var min, out var max))
+        var random = new System.Random(unchecked(state.Seed + index));
+        float angle = state.Seed % 360 + 60f * (index - 1) + Mathf.Lerp(-16f, 16f, (float)random.NextDouble());
+        float radius = index == 0 ? 0f : Mathf.Lerp(32f, 62f, (float)random.NextDouble());
+        Vector3 point = state.Start + Quaternion.Euler(0f, angle, 0f) * Vector3.forward * radius;
+        if (BunkerTablet.TryGetMapBounds(gameObject.scene, out var min, out var max))
         {
-            point.x = Mathf.Clamp(point.x, min.x, max.x);
-            point.z = Mathf.Clamp(point.z, min.y, max.y);
+            point.x = min.x + Mathf.PingPong(point.x - min.x, max.x - min.x);
+            point.z = min.y + Mathf.PingPong(point.z - min.y, max.y - min.y);
         }
         return WeatherGround(point);
+    }
+
+    internal bool TryGetSampleImpact(out ShowerImpact impact)
+    {
+        int first = ShowerImpactCount - ShowerSize;
+        impact = first >= 0 ? GetShowerImpact(first) : default;
+        return first >= 0 && Weather.Kind == NightWeather.MeteorShower &&
+            impact.LandsAt == Weather.StartsAt + 10f && impact.Seed == Weather.Seed;
     }
 
     private void UpdateWeather()
@@ -163,20 +223,27 @@ public partial class NightTimeManager
         var state = Weather;
         bool ownsWeather = !IsNetworkSessionActive() || IsSpawned && IsServer;
         double now = WeatherTime;
-        if (!WeatherReserved || NightTransition.BlocksGameplay)
+        bool showWeather = WeatherReserved && !NightTransition.BlocksGameplay;
+        if (!showWeather && ownsWeather && state.Kind != NightWeather.None) SetWeather(default);
+
+        if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null && (!IsNetworkSessionActive() || IsClient) &&
+            (showWeather || ShowerImpactCount > 0 || weatherPresentation != null))
         {
-            if (ownsWeather && state.Kind != NightWeather.None) SetWeather(default);
+            weatherPresentation ??= new NightWeatherPresentation(transform);
+            weatherPresentation.SyncMeteors(this, now);
+        }
+        if (!showWeather)
+        {
             weatherPresentation?.Hide();
             return;
         }
 
-        if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null && (!IsNetworkSessionActive() || IsClient))
+        if (weatherPresentation != null)
         {
-            weatherPresentation ??= new NightWeatherPresentation(transform);
             var player = IsNetworkSessionActive()
                 ? NetworkManager.LocalClient?.PlayerObject?.GetComponent<PlayerController>()
                 : FindFirstObjectByType<PlayerController>();
-            weatherPresentation.Draw(state, now, player, () => RequestWeatherSample(player));
+            weatherPresentation.Draw(this, state, now, player, () => RequestWeatherSample(player));
         }
         if (!ownsWeather || now < state.StartsAt) return;
         if (state.Kind == NightWeather.DustFront && !dustHitPower &&
@@ -193,10 +260,13 @@ public partial class NightTimeManager
         }
         else if (state.Kind == NightWeather.MeteorShower)
         {
-            float elapsed = (float)(now - state.StartsAt);
-            int impact = Mathf.FloorToInt((elapsed - 10f) / 3.2f);
-            if (impact >= 0 && impact < 7 && elapsed - (10f + impact * 3.2f) < .55f)
-                PushWeatherPlayers(MeteorImpact(state, impact), impact, 5f, 6f, 5f);
+            int first = ShowerImpactCount - ShowerSize;
+            for (int i = 0; i < ShowerSize; i++)
+            {
+                var impact = GetShowerImpact(first + i);
+                if (now >= impact.LandsAt && now - impact.LandsAt < .55)
+                    PushWeatherPlayers(impact.Point, i, 5f, 6f, 5f);
+            }
         }
     }
 
@@ -279,8 +349,9 @@ public partial class NightTimeManager
     private void TryCollectWeatherSample(PlayerController player)
     {
         var state = Weather;
-        if (!WeatherActive(NightWeather.MeteorShower) || state.SampleTaken || WeatherTime < state.StartsAt + 10 ||
-            !WeatherExposed(player) || Vector3.Distance(player.transform.position, MeteorImpact(state, 0)) > 4f) return;
+        if (!WeatherActive(NightWeather.MeteorShower) || state.SampleTaken || !TryGetSampleImpact(out var impact) ||
+            WeatherTime < impact.LandsAt || !WeatherExposed(player) ||
+            Vector3.Distance(player.transform.position, impact.Point) > 4f) return;
         var drill = FindFirstObjectByType<DrillSystem>();
         if (drill == null) return;
         drill.AwardWeatherPlasma();
