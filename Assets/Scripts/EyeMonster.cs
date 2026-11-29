@@ -14,7 +14,7 @@ public sealed class EyeMonster : NetworkBehaviour
     [Header("Spatial footsteps")]
     public float footstepNearDistance = 2f;
     public float footstepFarDistance = 35f;
-    [Range(0f, 1f)] public float footstepVolume = 0.35f;
+    [Range(0f, 1f)] public float footstepVolume = 0.8f;
     public NetworkVariable<uint> StepSequence = new NetworkVariable<uint>();
     public AnimationClip roamAnimation, chaseAnimation;
     public NetworkVariable<int> AnimationMode = new NetworkVariable<int>();
@@ -58,8 +58,8 @@ public sealed class EyeMonster : NetworkBehaviour
         steps.spread = 0f; steps.dopplerLevel = 0f; steps.priority = 50;
         steps.rolloffMode = AudioRolloffMode.Custom; steps.volume = footstepVolume;
         steps.SetCustomCurve(AudioSourceCurveType.CustomRolloff, new AnimationCurve(
-            new Keyframe(0f, 1f), new Keyframe(0.05f, 0.85f), new Keyframe(0.15f, 0.5f),
-            new Keyframe(0.4f, 0.18f), new Keyframe(0.7f, 0.045f), new Keyframe(1f, 0f)));
+            new Keyframe(0f, 1f), new Keyframe(0.05f, 0.85f), new Keyframe(0.15f, 0.76f),
+            new Keyframe(0.4f, 0.40f), new Keyframe(0.7f, 0.14f), new Keyframe(1f, 0f)));
         bakedSkin = new Mesh { name = "Eye ground alignment skin" };
         if (footstep == null)
         {
@@ -236,7 +236,7 @@ public sealed class EyeMonster : NetworkBehaviour
         Vector3 origin = transform.position + Vector3.up * 0.5f;
         Vector3 ray = camera.transform.position - origin;
         if(ray.magnitude >= footstepFarDistance)return;
-        float gain = localMode == (int)Mode.Chasing ? 1f : 0.55f;
+        float gain = localMode == (int)Mode.Chasing ? 1f : 0.75f;
         var listenerRoot = camera.GetComponentInParent<PlayerController>();
         var networkListener = camera.GetComponentInParent<NetworkObject>();
         foreach(var hit in Physics.RaycastAll(origin, ray.normalized, ray.magnitude, ~0, QueryTriggerInteraction.Ignore))
@@ -244,7 +244,7 @@ public sealed class EyeMonster : NetworkBehaviour
             if(hit.transform.IsChildOf(transform) || hit.transform.IsChildOf(camera.transform) ||
                 (listenerRoot != null && hit.transform.IsChildOf(listenerRoot.transform)) ||
                 (networkListener != null && hit.transform.IsChildOf(networkListener.transform)))continue;
-            gain *= 0.08f; // Bunker walls muffle exterior footsteps.
+            gain *= 0.16f; // Bunker walls muffle exterior footsteps.
             break;
         }
         steps.Stop(); // A long assigned clip must never stack with the next stride.
@@ -348,6 +348,3 @@ public sealed class EyeMonster : NetworkBehaviour
     public override void OnDestroy(){if(generatedStep!=null)Destroy(generatedStep);if(bakedSkin!=null)Destroy(bakedSkin);base.OnDestroy();}
     void OnDrawGizmosSelected(){Gizmos.color=Color.yellow; Gizmos.DrawWireSphere(bunkerEntrance!=null?bunkerEntrance.position:transform.position,roamRadius); Gizmos.color=Color.red;Gizmos.DrawWireSphere(transform.position,chaseRange);}
 }
-
-
-

@@ -161,6 +161,7 @@ public sealed class PlayerSettingsUI : MonoBehaviour
 
     private void Build(GameObject settingsPanel)
     {
+        if (resolutions.Count == 0) LoadPreferences();
         panel = settingsPanel.GetComponent<RectTransform>();
         panel.sizeDelta = new Vector2(720f, 1000f);
         TMP_Text existing = settingsPanel.GetComponentInChildren<TMP_Text>(true);

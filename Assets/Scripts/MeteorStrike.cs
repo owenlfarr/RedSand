@@ -48,7 +48,27 @@ public sealed class MeteorStrike : MonoBehaviour
     double outsideSince = -1;
     readonly System.Collections.Generic.HashSet<PlayerController> returningPlayers = new System.Collections.Generic.HashSet<PlayerController>();
     bool drillObjectiveIssued;
-    double Now => manager != null && manager.IsListening ? manager.ServerTime.Time : Time.unscaledTimeAsDouble;
+    private bool showerStrike;
+    double Now => showerStrike && NightTimeManager.Instance != null ? NightTimeManager.Instance.WeatherTime :
+        manager != null && manager.IsListening ? manager.ServerTime.Time : Time.unscaledTimeAsDouble;
+
+    internal static MeteorStrike CreateShowerStrike(GameObject prefab, Transform parent,
+        Vector3 contact, double landsAt, int seed)
+    {
+        var rock = Instantiate(prefab, parent);
+        rock.name = "Meteor shower strike";
+        rock.SetActive(false);
+        rock.transform.localScale *= .34f;
+        var strike = rock.AddComponent<MeteorStrike>();
+        strike.showerStrike = true;
+        strike.sequence = seed;
+        rock.SetActive(true);
+        Vector3 from = contact + new Vector3(105, 160, -72);
+        var bounds = strike.MeteorBounds();
+        Vector3 finish = contact + Vector3.up * Mathf.Max(1f, bounds.extents.y * .55f);
+        strike.ApplyFlightState(from, finish, contact, landsAt - 4.5, 4.5f, null, 0);
+        return strike;
+    }
 
     void Awake()
     {
@@ -88,6 +108,7 @@ public sealed class MeteorStrike : MonoBehaviour
 
     void Update()
     {
+        if (showerStrike) { TickFlight(); return; }
         Bind();
         if (awaitingSync && messages != null && Time.unscaledTime >= nextSyncRequest) RequestState();
         TickNightEvent();
@@ -314,6 +335,16 @@ public sealed class MeteorStrike : MonoBehaviour
     void FindMeteorite()
     {
         if (meteorite != null) return;
+        if (showerStrike)
+        {
+            var remnant = Resources.Load<GameObject>("Meteorite");
+            if (remnant == null) return;
+            meteorite = Instantiate(remnant, transform.parent);
+            meteorite.name = "Shower fragment";
+            meteorite.transform.localScale *= .38f;
+            meteorite.SetActive(false);
+            return;
+        }
         foreach (var root in gameObject.scene.GetRootGameObjects())
             foreach (var candidate in root.GetComponentsInChildren<Transform>(true))
                 if (string.Equals(candidate.name, "Meteorite", System.StringComparison.OrdinalIgnoreCase))
@@ -423,6 +454,7 @@ public sealed class MeteorStrike : MonoBehaviour
     }
     void OnDestroy()
     {
+        if (showerStrike && meteorite != null) Destroy(meteorite);
         Unbind();
         if (impactClip != null) { if (Application.isPlaying) Destroy(impactClip); else DestroyImmediate(impactClip); }
         if (flightClip != null) { if (Application.isPlaying) Destroy(flightClip); else DestroyImmediate(flightClip); }
@@ -447,7 +479,7 @@ public sealed class MeteorStrike : MonoBehaviour
         clip.SetData(samples, 0); return clip;
     }
 
-    static AudioClip CreateImpactClip()
+    internal static AudioClip CreateImpactClip()
     {
         const int rate = 22050;
         var samples = new float[rate * 2];
