@@ -18,6 +18,7 @@ namespace Networking
         }
 
         public static void Grant(){
+            if(DevPlay.Active)return;
             if(IsUnlocked)return;
             PlayerPrefs.SetInt(Key,1);PlayerPrefs.Save();
             var canvas=new GameObject("Starting Nights Unlocked",typeof(Canvas),typeof(UnityEngine.UI.CanvasScaler));

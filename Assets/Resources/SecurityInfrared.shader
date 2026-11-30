@@ -1,4 +1,5 @@
 Shader "Hidden/RedSand/SecurityInfrared" {
+Properties { _MainTex ("Station frame", 2D) = "black" {} }
 SubShader { Cull Off ZWrite Off ZTest Always
 Pass {
 CGPROGRAM

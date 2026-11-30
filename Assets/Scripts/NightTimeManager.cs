@@ -109,6 +109,7 @@ public partial class NightTimeManager : NetworkBehaviour
 
     void Start()
     {
+        if (gameObject.scene.name == "Night 4") gameObject.AddComponent<HorizonWalker>();
         if (PAScreecher.SupportsNight(gameObject.scene.name)) gameObject.AddComponent<PAScreecher>();
         if (ReceiverMonster.SpawnChance(RadarWearRules.NightNumber(gameObject.scene.name)) > 0f)
             Receiver = gameObject.AddComponent<ReceiverMonster>();

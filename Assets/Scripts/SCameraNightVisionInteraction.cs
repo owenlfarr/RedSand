@@ -23,7 +23,9 @@ public class SCameraNightVisionInteraction : MonoBehaviour
     RenderTexture feed, capture;
     Camera stationCamera;
     Material infraredMaterial;
-    bool ownsFeed;
+    RenderTexture authoredFeed;
+    readonly System.Collections.Generic.List<(Renderer Renderer, int Slot, MaterialPropertyBlock Previous)> screenBindings = new();
+    readonly System.Collections.Generic.List<RawImage> imageBindings = new();
     Canvas display, promptOverlay;
     RawImage picture;
     TMP_Text heading, signal, controls;
@@ -34,26 +36,40 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         clock = FindFirstObjectByType<NightTimeManager>();
         clock?.RegisterSecurity(this);
         Drill = FindFirstObjectByType<DrillSystem>();
-        if (sCamera == null || stations.Length == 0) return;
-        // Keep the serialized texture as the live output so the world screens,
-        // expanded viewer and Inspector all display the same station.
-        feed = sCamera.targetTexture;
-        if (feed == null)
+        if (stations == null || stations.Length == 0)
         {
-            feed = new RenderTexture(1200, 700, 24) { name = "Perimeter camera output" };
-            ownsFeed = true;
+            stations = System.Array.FindAll(FindObjectsByType<SecurityStation>(FindObjectsSortMode.None),
+                station => station.gameObject.scene == gameObject.scene && station.lens != null);
+            System.Array.Sort(stations, (a,b) => string.CompareOrdinal(a.sector,b.sector));
         }
+        if (sCamera == null || stations.Length == 0) { Debug.LogError("Security console is missing its camera or exterior stations.", this); return; }
+        // Only the station capture writes to this per-console output. A shared
+        // scene asset must not let another camera overwrite the security feed.
+        authoredFeed = sCamera.targetTexture;
+        feed = new RenderTexture(1200, 700, 24) { name = "Dedicated perimeter camera output" };
         if (!feed.IsCreated()) feed.Create();
+        BindWorldScreens();
         sCamera.enabled = false;
+        if (sCamera.TryGetComponent<AudioListener>(out var listener)) listener.enabled = false;
         var stationView = new GameObject("Exterior station capture", typeof(Camera));
         UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(stationView, gameObject.scene);
         stationCamera = stationView.GetComponent<Camera>();
         stationCamera.enabled = false;
-        stationCamera.CopyFrom(sCamera);
+        // Configure a fresh camera, never inherit a player/preview projection,
+        // viewport, clipping setup, or target from the serialized camera.
+        stationCamera.rect = new Rect(0,0,1,1);
+        stationCamera.orthographic = false;
+        stationCamera.nearClipPlane = .1f;
+        stationCamera.farClipPlane = 6000f;
+        stationCamera.aspect = (float)feed.width/feed.height;
+        stationCamera.cullingMask = ~LayerMask.GetMask("UI");
+        stationCamera.useOcclusionCulling = false;
+        stationCamera.allowMSAA = false;
+        stationCamera.scene = gameObject.scene;
         capture = new RenderTexture(feed.width, feed.height, 24, RenderTextureFormat.ARGB32)
             { name = "Exterior station frame" };
         stationCamera.targetTexture = capture;
-        sCamera.targetTexture = null;
+        sCamera.targetTexture = feed;
         var infraredShader = Resources.Load<Shader>("SecurityInfrared");
         if (infraredShader != null && infraredShader.isSupported) infraredMaterial = new Material(infraredShader);
         BuildDisplay();
@@ -77,6 +93,31 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         SelectChannel(0);
     }
     internal bool Infrared => infrared && !Failed;
+    void BindWorldScreens()
+    {
+        if (authoredFeed == null) return;
+        foreach (var renderer in FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (renderer.gameObject.scene != gameObject.scene) continue;
+            var materials = renderer.sharedMaterials;
+            for (int i = 0; i < materials.Length; i++)
+            {
+                var mat = materials[i];
+                if (mat == null) continue;
+                bool main = mat.HasProperty("_MainTex") && mat.GetTexture("_MainTex") == authoredFeed;
+                bool emission = mat.HasProperty("_EmissionMap") && mat.GetTexture("_EmissionMap") == authoredFeed;
+                if (!main && !emission) continue;
+                var previous = new MaterialPropertyBlock(); renderer.GetPropertyBlock(previous, i);
+                var binding = new MaterialPropertyBlock(); renderer.GetPropertyBlock(binding, i);
+                if (main) binding.SetTexture("_MainTex", feed);
+                if (emission) binding.SetTexture("_EmissionMap", feed);
+                screenBindings.Add((renderer, i, previous)); renderer.SetPropertyBlock(binding, i);
+            }
+        }
+        foreach (var image in FindObjectsByType<RawImage>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            if (image.gameObject.scene == gameObject.scene && image.texture == authoredFeed)
+            { imageBindings.Add(image); image.texture = feed; }
+    }
     bool Failed => clock != null && clock.CameraFailed(channel);
     void SelectChannel(int index)
     {
@@ -101,7 +142,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
     }
     void Update()
     {
-        if (sCamera == null || stations.Length == 0) return;
+        if (stationCamera == null || stations.Length == 0) return;
         var net = NetworkManager.Singleton;
         if (net != null && net.IsListening)
             player = net.LocalClient?.PlayerObject?.GetComponent<PlayerController>();
@@ -110,7 +151,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         if (player == null || player.GetComponent<OxygenSystem>()?.IsDead() == true ||
             NightTransition.BlocksGameplay || PlayerSettingsUI.IsGameMenuOpen) { Leave(); return; }
         hint = null;
-        bool atConsole = Vector3.Distance(player.transform.position, interactionTarget.position) <= interactionDistance;
+        bool atConsole = Vector3.Distance(player.transform.position, interactionTarget != null ? interactionTarget.position : transform.position) <= interactionDistance;
         if (viewing)
         {
             if (!atConsole || Input.GetKeyDown(interactionKey)) { Leave(); return; }
@@ -142,11 +183,14 @@ public class SCameraNightVisionInteraction : MonoBehaviour
     }
     void LateUpdate()
     {
-        if (feed == null) return;
+        if (feed == null || stationCamera == null) return;
+        // The authored camera is a configuration reference, not a second writer.
+        sCamera.enabled = false;
         bool failed = Failed;
         if (Time.unscaledTime >= nextFrame || failed != lastFailure)
         {
             var lens = stations[channel].lens;
+            if (lens == null) return;
             stationCamera.transform.SetPositionAndRotation(lens.position, lens.rotation);
             stationCamera.cullingMask = failed ? 0 : originalMask;
             if (!feed.IsCreated()) feed.Create();
@@ -155,10 +199,22 @@ public class SCameraNightVisionInteraction : MonoBehaviour
                 nightVisionLight.transform.SetPositionAndRotation(lens.position, lens.rotation);
                 nightVisionLight.enabled = Infrared;
             }
-            try { stationCamera.Render(); }
-            finally { if (nightVisionLight != null) nightVisionLight.enabled = false; }
-            if (Infrared && infraredMaterial != null) Graphics.Blit(capture, feed, infraredMaterial);
-            else Graphics.Blit(capture, feed);
+            var previousTarget = RenderTexture.active;
+            try
+            {
+                stationCamera.targetTexture = capture;
+                if (!capture.IsCreated()) capture.Create();
+                stationCamera.ResetWorldToCameraMatrix();
+                stationCamera.ResetProjectionMatrix();
+                stationCamera.Render();
+                if (Infrared && infraredMaterial != null) Graphics.Blit(capture, feed, infraredMaterial);
+                else Graphics.Blit(capture, feed);
+            }
+            finally
+            {
+                RenderTexture.active = previousTarget;
+                if (nightVisionLight != null) nightVisionLight.enabled = false;
+            }
             lastFailure = failed;
             nextFrame = Time.unscaledTime + 1f / 18f;
         }
@@ -232,7 +288,10 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         if (stationCamera != null) Destroy(stationCamera.gameObject);
         if (capture != null) Destroy(capture);
         if (infraredMaterial != null) Destroy(infraredMaterial);
-        if (sCamera != null && !ownsFeed) sCamera.targetTexture = feed;
-        if (ownsFeed && feed != null) Destroy(feed);
+        foreach (var binding in screenBindings)
+            if (binding.Renderer != null) binding.Renderer.SetPropertyBlock(binding.Previous, binding.Slot);
+        foreach (var image in imageBindings) if (image != null) image.texture = authoredFeed;
+        if (sCamera != null) sCamera.targetTexture = authoredFeed;
+        if (feed != null) Destroy(feed);
     }
 }

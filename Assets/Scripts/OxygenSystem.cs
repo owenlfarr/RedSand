@@ -295,6 +295,7 @@ public class OxygenSystem : NetworkBehaviour
 
     void UpdateOxygenLocal()
     {
+        if (DevPlay.InfiniteOxygen) { currentOxygen = maxOxygen; hasPlayedWarning = false; return; }
         bool shouldRecharge = isInBunker && (PowerSystem.Instance == null || !PowerSystem.Instance.IsPowerOut);
 
         if (shouldRecharge)

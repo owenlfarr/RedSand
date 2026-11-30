@@ -31,7 +31,7 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
         if(view==null||!NightTransition.IsNightScene(SceneManager.GetActiveScene().name))return;
         // The meteor's full bounds must survive geometry clipping before fog runs.
         // The original 150m plane otherwise slices it like an invisible wall.
-        view.farClipPlane=Mathf.Max(authoredFarClip,MeteorGlow.RequiredViewDistance(view.transform.position));
+        view.farClipPlane=Mathf.Max(authoredFarClip,MeteorGlow.RequiredViewDistance(view.transform.position),HorizonWalker.RequiredViewDistance(view.transform.position));
     }
 
     // The visibility mask is geometric camera space. Fog must run before lens

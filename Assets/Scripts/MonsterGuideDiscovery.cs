@@ -20,6 +20,7 @@ public sealed class MonsterGuideDiscovery : MonoBehaviour
 
     void LateUpdate()
     {
+        if (DevPlay.Active) return;
         if (!player.PresentationReady || !NightTransition.IsNightScene(gameObject.scene.name) ||
             PlayerSettingsUI.IsGameMenuOpen || Time.timeScale <= 0 || (oxygen != null && oxygen.IsDead()))
             return;

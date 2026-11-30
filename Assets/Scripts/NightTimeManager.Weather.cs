@@ -115,6 +115,14 @@ public partial class NightTimeManager
         else offlineWeather = value;
     }
 
+    internal void SetDevWeather(WeatherSnapshot value)
+    {
+        if (!DevPlay.Active || IsNetworkSessionActive()) return;
+        weatherFlingTargets.Clear();
+        dustHitPower = false;
+        SetWeather(value);
+    }
+
 #if UNITY_EDITOR
     internal void SetEditorWeather(WeatherSnapshot value)
     {
