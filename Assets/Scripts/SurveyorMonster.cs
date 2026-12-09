@@ -571,7 +571,7 @@ public class SurveyorMonster : NetworkBehaviour
 
     IEnumerator ShowSurveyorDeath(bool restartScene)
     {
-        LocalJumpscarePresentation.Show(surveyorJumpscareImage, null, 3f, deathMessage);
+        LocalJumpscarePresentation.Show(surveyorJumpscareImage, null, 3f, deathMessage, model: transform);
         yield return new WaitForSecondsRealtime(3f);
         if (restartScene && !IsNetworkSessionActive())
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);

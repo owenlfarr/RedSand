@@ -224,6 +224,7 @@ public sealed class HorizonWalker : MonoBehaviour
     void Pose(float age)
     {
         float cycle=age*Mathf.PI/StepInterval;
+        model.localRotation = Quaternion.Euler(Mathf.Sin(cycle * 2f) * 1.8f, 0f, Mathf.Sin(cycle) * 2.4f);
         for(int i=0;i<gaitBones.Length;i++)
         {
             if(gaitBones[i]==null)continue;

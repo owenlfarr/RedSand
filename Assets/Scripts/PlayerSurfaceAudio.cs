@@ -12,7 +12,7 @@ public sealed class PlayerSurfaceAudio : MonoBehaviour
     PlayerController player;NetworkPlayerMovementState movement;OxygenSystem oxygen;
     AudioSource bunkerSource,surfaceSource;
     public FootstepSurfaceKind LastSurface {get;private set;}
-    static AudioClip[] bunkerSteps,surfaceSteps;static AudioClip bunkerJump,surfaceJump,bunkerLand,surfaceLand;
+    static AudioClip[] bunkerSteps,surfaceSteps,metalSteps;static AudioClip bunkerJump,surfaceJump,bunkerLand,surfaceLand;
     Vector3 previous;float distance,nextStep;uint sequence;double landed;
     bool initialized,wasSuppressed=true;
     public int StepCount {get;private set;}
@@ -29,6 +29,9 @@ public sealed class PlayerSurfaceAudio : MonoBehaviour
         if(bunkerSteps!=null)return;
         bunkerSteps=new AudioClip[4];surfaceSteps=new AudioClip[4];
         for(int i=0;i<4;i++){bunkerSteps[i]=Resources.Load<AudioClip>("PlayerMovement/Bunker/Step"+(i+1));surfaceSteps[i]=Resources.Load<AudioClip>("PlayerMovement/Surface/Step"+(i+1));}
+        metalSteps = new AudioClip[3];
+        for (int i = 0; i < metalSteps.Length; i++)
+            metalSteps[i] = Resources.Load<AudioClip>("PlayerMovement/Metal/Step" + (i + 1));
         bunkerJump=Resources.Load<AudioClip>("PlayerMovement/Bunker/Jump");surfaceJump=Resources.Load<AudioClip>("PlayerMovement/Surface/Jump");
         bunkerLand=Resources.Load<AudioClip>("PlayerMovement/Bunker/Land");surfaceLand=Resources.Load<AudioClip>("PlayerMovement/Surface/Land");
     }
@@ -66,8 +69,8 @@ public sealed class PlayerSurfaceAudio : MonoBehaviour
         float stride=snapshot.Sprint?RunStepDistance:WalkStepDistance;
         if(distance<stride||Time.unscaledTime<nextStep)return;
         distance=0;nextStep=Time.unscaledTime+(snapshot.Sprint?.34f:.48f);
-        var bank=bunker?bunkerSteps:surfaceSteps;uint variation=(uint)(StepCount+(movement!=null&&movement.IsSpawned?(int)movement.OwnerClientId:0));
-        Play(bunker,bank[variation%4],snapshot.Sprint?1:.75f,variation);StepCount++;
+        var bank=LastSurface==FootstepSurfaceKind.Metal && metalSteps[0]!=null ? metalSteps : bunker?bunkerSteps:surfaceSteps;uint variation=(uint)(StepCount+(movement!=null&&movement.IsSpawned?(int)movement.OwnerClientId:0));
+        Play(bunker,bank[variation%(uint)bank.Length],snapshot.Sprint?1:.75f,variation);StepCount++;
     }
     FootstepSurfaceKind DetectSurface()
     {
@@ -87,14 +90,13 @@ public sealed class PlayerSurfaceAudio : MonoBehaviour
         if(ground==null)return bunker?FootstepSurfaceKind.Stone:FootstepSurfaceKind.Sand;
         var authored=ground.GetComponentInParent<FootstepSurface>();
         if(authored!=null)return authored.surface;
-        if(bunker)return FootstepSurfaceKind.Stone;
-        if(ground is TerrainCollider)return FootstepSurfaceKind.Sand;
+        if(ground is TerrainCollider)return bunker ? FootstepSurfaceKind.Stone : FootstepSurfaceKind.Sand;
         string label=ground.name.ToLowerInvariant();
         var renderer=ground.GetComponent<Renderer>();
         if(renderer!=null)foreach(var material in renderer.sharedMaterials)if(material!=null)label+=" "+material.name.ToLowerInvariant();
         if(label.Contains("metal")||label.Contains("steel")||label.Contains("grate"))return FootstepSurfaceKind.Metal;
         if(label.Contains("rock")||label.Contains("stone")||label.Contains("concrete")||label.Contains("meteorite"))return FootstepSurfaceKind.Stone;
-        if(label.Contains("sand")||label.Contains("dirt"))return FootstepSurfaceKind.Sand;
+        if(!bunker&&(label.Contains("sand")||label.Contains("dirt")))return FootstepSurfaceKind.Sand;
         return FootstepSurfaceKind.Stone;
     }
     void Play(bool bunker,AudioClip clip,float volume,uint variation){

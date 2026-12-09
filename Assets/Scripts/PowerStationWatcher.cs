@@ -67,12 +67,38 @@ public sealed class PowerStationWatcher : NetworkBehaviour
     public double Clock => NetworkManager != null && NetworkManager.IsListening ? NetworkManager.ServerTime.Time : Time.timeAsDouble;
     public double GraceEnds => StartedAt.Value + reactionSeconds;
 
+    Vector3 visualRestPosition, previousPosePosition;
+    Quaternion visualRestRotation;
+    float stridePhase;
+
+    void LateUpdate()
+    {
+        if (visual == null || visual.transform == transform || !visual.transform.IsChildOf(transform)) return;
+        var displacement = Vector3.ProjectOnPlane(transform.position - previousPosePosition, Vector3.up);
+        previousPosePosition = transform.position;
+        float travel = displacement.magnitude;
+        float gait = wasVisible && travel < 1f ? Mathf.Clamp01(travel / Mathf.Max(.001f, Time.deltaTime) / 2f) : 0f;
+        if (travel < 1f) stridePhase += travel * 7f;
+        bool stalking = NetworkActive ? State.Value == (int)Phase.Watching : offlinePhase == Phase.Watching;
+        float tremor = stalking ? Mathf.Sin((float)Clock * 24f) : 0f;
+        var rig = visual.transform;
+        rig.localPosition = visualRestPosition + Vector3.up * (Mathf.Abs(Mathf.Sin(stridePhase)) * .045f * gait);
+        rig.localRotation = visualRestRotation * Quaternion.Euler(4f * tremor,
+            Mathf.Sin(stridePhase) * 4f * gait + 1.7f * tremor, Mathf.Sin(stridePhase) * 5f * gait);
+    }
+
     void Awake()
     {
         motor = GetComponent<CharacterController>();
         motor.minMoveDistance = 0f;
         if (visual == null && transform.childCount > 0) visual = transform.GetChild(0).gameObject;
         renderers = visual != null ? visual.GetComponentsInChildren<Renderer>(true) : GetComponentsInChildren<Renderer>(true);
+        if (visual != null)
+        {
+            visualRestPosition = visual.transform.localPosition;
+            visualRestRotation = visual.transform.localRotation;
+        }
+        previousPosePosition = transform.position;
         rendererEnabled = new bool[renderers.Length];
         for (int i = 0; i < renderers.Length; i++) rendererEnabled[i] = renderers[i].enabled;
         // Multiplayer waits for spawn; direct scene Play initializes a local simulation in Update.
@@ -279,7 +305,7 @@ public sealed class PowerStationWatcher : NetworkBehaviour
 
     void ShowDeathJumpscare()
     {
-        LocalJumpscarePresentation.Show(deathJumpscareImage, deathJumpscareSound, deathJumpscareDuration);
+        LocalJumpscarePresentation.Show(deathJumpscareImage, deathJumpscareSound, deathJumpscareDuration, model: visual != null ? visual.transform : transform);
     }
 
     void Disappear()

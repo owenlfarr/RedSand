@@ -358,6 +358,38 @@ public class ZombieAI : NetworkBehaviour
     readonly YellerPursuit yeller=new YellerPursuit();
     bool FollowYeller(){if(yeller.Tick(this,controller,chaseSpeed,out var target)){playerTransform=target.transform;isChasing=true;isStalking=false;AlignToGround();return true;}if(yeller.Released){isChasing=false;isStalking=false;currentMoveDirection=Vector3.zero;}return false;}
 
+    Vector3 speakerTarget;
+    float speakerTargetUntil;
+
+    internal void HearSpeaker(Vector3 position, float range)
+    {
+        if (isChasing || (IsNetworkSessionActive() && (!IsSpawned || !IsServer || IsNeutralizedNetwork.Value)) ||
+            (position - transform.position).sqrMagnitude > range * range) return;
+        Vector3 ear = transform.position + Vector3.up;
+        foreach (var hit in Physics.RaycastAll(ear, (position - ear).normalized,
+                     Vector3.Distance(ear, position), ~0, QueryTriggerInteraction.Ignore))
+            if (!hit.transform.IsChildOf(transform) && hit.collider.GetComponentInParent<PlayerController>() == null)
+                return;
+        speakerTarget = position;
+        speakerTargetUntil = Time.time + 6f;
+    }
+
+    bool FollowSpeaker()
+    {
+        if (isChasing || Time.time >= speakerTargetUntil || controller == null || !controller.enabled) return false;
+        Vector3 offset = Vector3.ProjectOnPlane(speakerTarget - transform.position, Vector3.up);
+        currentMoveDirection = offset.sqrMagnitude > 1f ? offset.normalized : Vector3.zero;
+        if (currentMoveDirection != Vector3.zero)
+        {
+            transform.rotation = Quaternion.RotateTowards(transform.rotation,
+                Quaternion.LookRotation(currentMoveDirection), 180f * Time.deltaTime);
+            controller.Move(currentMoveDirection * roamSpeed * Time.deltaTime);
+        }
+        ApplyGravity();
+        AlignToGround();
+        return true;
+    }
+
     void UpdateServerAI()
     {
         if (IsNeutralizedNetwork.Value)
@@ -378,6 +410,7 @@ public class ZombieAI : NetworkBehaviour
         }
 
         CheckObjectiveVisibility();
+        if (FollowSpeaker()) return;
 
         if (isChasing)
         {
@@ -416,6 +449,7 @@ public class ZombieAI : NetworkBehaviour
         }
 
         CheckObjectiveVisibility();
+        if (FollowSpeaker()) return;
 
         if (isChasing)
         {
@@ -971,7 +1005,7 @@ public class ZombieAI : NetworkBehaviour
         {
             if (JumpscareSystem.Instance != null && zombieJumpscareImage != null)
             {
-                JumpscareSystem.Instance.TriggerJumpscareWithTexture(zombieJumpscareImage, "", zombieJumpscareSound);
+                JumpscareSystem.Instance.TriggerJumpscareWithTexture(zombieJumpscareImage, "", zombieJumpscareSound, model: transform);
             }
             else
             {
@@ -994,7 +1028,7 @@ public class ZombieAI : NetworkBehaviour
 
     IEnumerator ShowZombieJumpscareCommon(bool restartScene)
     {
-        LocalJumpscarePresentation.Show(zombieJumpscareImage, zombieJumpscareSound, jumpscareDisplayTime);
+        LocalJumpscarePresentation.Show(zombieJumpscareImage, zombieJumpscareSound, jumpscareDisplayTime, model: transform);
         yield return new WaitForSecondsRealtime(Mathf.Max(0.1f, jumpscareDisplayTime));
         if (jumpscarePanel != null) jumpscarePanel.SetActive(false);
         if (restartScene && !IsNetworkSessionActive())

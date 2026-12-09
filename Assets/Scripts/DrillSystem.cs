@@ -148,6 +148,7 @@ public sealed partial class DrillSystem : NetworkBehaviour
         if (!UpdateRelocationInteraction()) UpdateInteraction();
         UpdateFeedbackVisual();
         UpdateDrillAudio();
+        UpdateDrillBit();
     }
     void Commit(DrillSnapshot state)
     {
@@ -166,6 +167,15 @@ public sealed partial class DrillSystem : NetworkBehaviour
         if(Online)return stockpile!=null && stockpile.TrySpendMetal(amount);
         var state=offline;state.Metal-=amount;Commit(state);return true;
     }
+    internal bool TryPaySpeaker()
+    {
+        if (!Authority || Current.Gold < 1) return false;
+        var stock = Current;
+        stock.Gold--;
+        Commit(stock);
+        return true;
+    }
+
     internal bool TryPayCameraRepair()
     {
         if (!Authority || Current.Metal < 5 || Current.Gold < 1) return false;
@@ -414,6 +424,61 @@ public sealed partial class DrillSystem : NetworkBehaviour
         source.maxDistance = range;
         source.volume = volume;
         return source;
+    }
+
+    Transform drillBit;
+    bool inspectedDrillModel;
+
+    void UpdateDrillBit()
+    {
+        if (!inspectedDrillModel)
+        {
+            inspectedDrillModel = true;
+            if (!NightTransition.IsNightScene(gameObject.scene.name)) return;
+            Transform body = null;
+            foreach (var candidate in GetComponentsInChildren<Transform>(true))
+            {
+                if (candidate == transform || !string.Equals(candidate.name, "drill", System.StringComparison.OrdinalIgnoreCase)) continue;
+                body = candidate;
+                break;
+            }
+            if (body == null) return;
+            var renderers = body.GetComponentsInChildren<MeshRenderer>();
+            if (renderers.Length == 0) return;
+            var bounds = renderers[0].bounds;
+            foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+            var mount = new GameObject("Rotary drill assembly").transform;
+            mount.SetParent(body, true);
+            mount.position = new Vector3(bounds.center.x, bounds.min.y - .16f, bounds.center.z);
+            drillBit = new GameObject("Drill auger").transform;
+            drillBit.SetParent(mount, false);
+
+            var shaft = CreateDrillPart(PrimitiveType.Cylinder, "Drill shaft", drillBit,
+                Vector3.down * .12f, new Vector3(.17f, .23f, .17f), new Color(.26f,.29f,.30f));
+            for (int i = 0; i < 5; i++)
+            {
+                var cutter = CreateDrillPart(PrimitiveType.Cube, "Cutting tooth", shaft.parent,
+                    Vector3.down * (.04f + .078f * i), new Vector3(.36f - i * .042f, .045f, .11f),
+                    new Color(.57f,.44f,.26f));
+                cutter.localRotation = Quaternion.Euler(14f, i * 55f, 0f);
+            }
+        }
+        if (drillBit != null && Current.Enabled && !PowerUnavailable)
+            drillBit.Rotate(0f, 670f * Time.deltaTime, 0f, Space.Self);
+    }
+
+    static Transform CreateDrillPart(PrimitiveType type, string label, Transform parent, Vector3 position, Vector3 scale, Color color)
+    {
+        var part = GameObject.CreatePrimitive(type);
+        part.name = label;
+        part.GetComponent<Collider>().enabled = false;
+        var properties = new MaterialPropertyBlock();
+        properties.SetColor("_Color", color);
+        part.GetComponent<Renderer>().SetPropertyBlock(properties);
+        part.transform.SetParent(parent, false);
+        part.transform.localPosition = position;
+        part.transform.localScale = scale;
+        return part.transform;
     }
 
     void UpdateDrillAudio()

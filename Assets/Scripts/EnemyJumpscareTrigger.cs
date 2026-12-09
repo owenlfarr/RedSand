@@ -50,7 +50,7 @@ public class EnemyJumpscareTrigger : MonoBehaviour
         if (JumpscareSystem.Instance != null)
         {
             Debug.Log($"<color=red>[Enemy Jumpscare]</color> {gameObject.name} triggered jumpscare!");
-            JumpscareSystem.Instance.TriggerJumpscare(jumpscareSprite, jumpscareMessage, customJumpscareSound);
+            JumpscareSystem.Instance.TriggerJumpscare(jumpscareSprite, jumpscareMessage, customJumpscareSound, transform);
         }
         else
         {

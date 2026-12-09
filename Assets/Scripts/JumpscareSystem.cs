@@ -133,18 +133,18 @@ public class JumpscareSystem : NetworkBehaviour
         }
     }
 
-    public void TriggerJumpscare(Sprite jumpscareSprite = null, string message = "", AudioClip customSound = null)
+    public void TriggerJumpscare(Sprite jumpscareSprite = null, string message = "", AudioClip customSound = null, Transform model = null)
     {
         if (isJumpscareActive) return;
 
-        StartCoroutine(JumpscareSequence(jumpscareSprite, null, message, customSound));
+        StartCoroutine(JumpscareSequence(jumpscareSprite, null, message, customSound, model));
     }
 
-    public void TriggerJumpscareWithTexture(Texture2D jumpscareTexture = null, string message = "", AudioClip customSound = null)
+    public void TriggerJumpscareWithTexture(Texture2D jumpscareTexture = null, string message = "", AudioClip customSound = null, Transform model = null, bool apparition = false)
     {
         if (isJumpscareActive) return;
 
-        StartCoroutine(JumpscareSequence(null, jumpscareTexture, message, customSound));
+        StartCoroutine(JumpscareSequence(null, jumpscareTexture, message, customSound, model, apparition));
     }
 
     public void TriggerJumpscareForClient(ulong clientId, string message = "")
@@ -166,7 +166,7 @@ public class JumpscareSystem : NetworkBehaviour
         StartCoroutine(JumpscareSequence(null, null, message, null));
     }
 
-    IEnumerator JumpscareSequence(Sprite sprite, Texture2D texture, string message, AudioClip customSound)
+    IEnumerator JumpscareSequence(Sprite sprite, Texture2D texture, string message, AudioClip customSound, Transform model = null, bool apparition = false)
     {
         if (isJumpscareActive) yield break;
         RefreshLocalPlayerReference();
@@ -180,7 +180,7 @@ public class JumpscareSystem : NetworkBehaviour
             if (characterController != null) characterController.enabled = false;
         }
         if (sprite == null && texture == null && jumpscareImage != null) sprite = jumpscareImage.sprite;
-        LocalJumpscarePresentation.Show(texture, customSound != null ? customSound : jumpscareSound, jumpscareDuration, message, sprite);
+        LocalJumpscarePresentation.Show(texture, customSound != null ? customSound : jumpscareSound, jumpscareDuration, message, sprite, model, apparition);
         try { yield return new WaitForSecondsRealtime(Mathf.Max(0.1f, jumpscareDuration)); }
         finally
         {

@@ -755,7 +755,7 @@ public class RushMonsterEvent : NetworkBehaviour
         {
             if (JumpscareSystem.Instance != null && rushJumpscareImage != null)
             {
-                JumpscareSystem.Instance.TriggerJumpscareWithTexture(rushJumpscareImage, rushDeathMessage, deathSound);
+                JumpscareSystem.Instance.TriggerJumpscareWithTexture(rushJumpscareImage, rushDeathMessage, deathSound, apparition: true);
             }
             else
             {
@@ -770,7 +770,7 @@ public class RushMonsterEvent : NetworkBehaviour
 
     IEnumerator ShowBuiltInJumpscare(bool restartScene)
     {
-        LocalJumpscarePresentation.Show(rushJumpscareImage, deathSound, imageDisplayDuration, rushDeathMessage);
+        LocalJumpscarePresentation.Show(rushJumpscareImage, deathSound, imageDisplayDuration, rushDeathMessage, apparition: true);
         yield return new WaitForSecondsRealtime(Mathf.Max(0.1f, imageDisplayDuration));
         if (jumpscarePanel != null) jumpscarePanel.SetActive(false);
         if (restartScene && !IsNetworkSessionActive())

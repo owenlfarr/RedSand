@@ -9,6 +9,8 @@ public sealed class LocalJumpscarePresentation : MonoBehaviour
 {
     Canvas canvas;
     Image image;
+    RawImage modelImage;
+    JumpscareModelView modelView;
     TMP_Text label;
     AudioSource sound;
     Sprite ownedSprite;
@@ -16,7 +18,7 @@ public sealed class LocalJumpscarePresentation : MonoBehaviour
     public float EndsAt { get; private set; }
     public bool ImageIsVisible => IsShowing && canvas != null && canvas.gameObject.activeInHierarchy && image.color.a >= 0.99f;
 
-    public static LocalJumpscarePresentation Show(Texture2D texture, AudioClip clip, float duration, string message = "", Sprite sprite = null)
+    public static LocalJumpscarePresentation Show(Texture2D texture, AudioClip clip, float duration, string message = "", Sprite sprite = null, Transform model = null, bool apparition = false)
     {
         GameObject local = null;
         var manager = NetworkManager.Singleton;
@@ -30,11 +32,11 @@ public sealed class LocalJumpscarePresentation : MonoBehaviour
         if (local == null) return null; // Do not leave a global image behind during scene unload.
         var presentation = local.GetComponent<LocalJumpscarePresentation>();
         if (presentation == null) presentation = local.AddComponent<LocalJumpscarePresentation>();
-        if (!presentation.IsShowing) presentation.StartCoroutine(presentation.Present(texture, sprite, clip, duration, message));
+        if (!presentation.IsShowing) presentation.StartCoroutine(presentation.Present(texture, sprite, clip, duration, message, model, apparition));
         return presentation;
     }
 
-    IEnumerator Present(Texture2D texture, Sprite sprite, AudioClip clip, float duration, string message)
+    IEnumerator Present(Texture2D texture, Sprite sprite, AudioClip clip, float duration, string message, Transform model, bool apparition)
     {
         EnsureCanvas();
         IsShowing = true;
@@ -49,11 +51,19 @@ public sealed class LocalJumpscarePresentation : MonoBehaviour
         image.color = image.sprite != null ? Color.white : Color.black;
         label.text = message ?? "";
         label.gameObject.SetActive(!string.IsNullOrEmpty(message));
+        modelView = JumpscareModelView.Create(model, apparition);
+        modelImage.texture = modelView?.Output;
+        modelImage.enabled = modelView != null;
+        float began = Time.unscaledTime;
         canvas.gameObject.SetActive(true);
         if (clip != null) sound.PlayOneShot(clip);
         try
         {
-            while (Time.unscaledTime < EndsAt) yield return null;
+            while (Time.unscaledTime < EndsAt)
+            {
+                modelView?.Render(Time.unscaledTime - began);
+                yield return null;
+            }
         }
         finally { Hide(); }
     }
@@ -78,6 +88,13 @@ public sealed class LocalJumpscarePresentation : MonoBehaviour
         var rect = image.rectTransform;
         rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one;
         rect.offsetMin = rect.offsetMax = Vector2.zero;
+        var modelPicture = new GameObject("3D monster", typeof(RectTransform), typeof(RawImage));
+        modelPicture.transform.SetParent(obj.transform, false);
+        modelImage = modelPicture.GetComponent<RawImage>();
+        modelImage.raycastTarget = false;
+        modelImage.rectTransform.anchorMin = Vector2.zero;
+        modelImage.rectTransform.anchorMax = Vector2.one;
+        modelImage.rectTransform.offsetMin = modelImage.rectTransform.offsetMax = Vector2.zero;
         var text = new GameObject("Message", typeof(RectTransform), typeof(TextMeshProUGUI));
         text.transform.SetParent(obj.transform, false);
         label = text.GetComponent<TextMeshProUGUI>();
@@ -97,6 +114,9 @@ public sealed class LocalJumpscarePresentation : MonoBehaviour
     void Hide()
     {
         IsShowing = false;
+        if (modelImage != null) modelImage.texture = null;
+        modelView?.Release();
+        modelView = null;
         if (canvas != null) canvas.gameObject.SetActive(false);
         if (image != null) image.sprite = null;
         if (ownedSprite != null) Destroy(ownedSprite);

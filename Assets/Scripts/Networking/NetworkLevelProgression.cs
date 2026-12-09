@@ -14,7 +14,7 @@ namespace Networking
         private NetworkManager manager;
         private string destination;
         private string pendingDestination;
-        private bool pendingDawnCard;
+        private bool pendingDawnCard, pendingCompletedNight;
         private bool transferring;
         private bool hasRoster;
         private Coroutine spawnRoutine;
@@ -45,7 +45,7 @@ namespace Networking
             if (manager != null && manager.IsServer) survivors.Add(clientId);
         }
 
-        public void TransferToLevel(string sceneName, bool showDawnCard = true)
+        public void TransferToLevel(string sceneName, bool showDawnCard = true, bool completedNight = false)
         {
             if (manager == null || !manager.IsServer || transferring) return;
             if (manager.SceneManager == null || !manager.NetworkConfig.EnableSceneManagement ||
@@ -71,6 +71,7 @@ namespace Networking
                 {
                     pendingDestination = sceneName;
                     pendingDawnCard = showDawnCard;
+                    pendingCompletedNight = completedNight;
                 }
                 Debug.Log("[Level Progression] No survivors; waiting for any paid revival before advancing.");
                 return;
@@ -78,7 +79,7 @@ namespace Networking
 
             pendingDestination = null;
             sourceScene = SceneManager.GetActiveScene().name;
-            if (NightStartUnlock.UnlocksOnClear(sourceScene))
+            if (completedNight)
                 NightTimeManager.Instance?.GrantNightStartsTo(new List<ulong>(survivors).ToArray());
             destination = sceneName;
             hasRoster = true;
@@ -162,7 +163,7 @@ namespace Networking
             {
                 string next = pendingDestination;
                 pendingDestination = null;
-                TransferToLevel(next, pendingDawnCard);
+                TransferToLevel(next, pendingDawnCard, pendingCompletedNight);
             }
             // A new party or a return to the menu starts a fresh campaign roster.
             if (manager != null && ShouldResetCampaign(manager.IsListening,

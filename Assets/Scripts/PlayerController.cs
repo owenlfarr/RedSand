@@ -241,10 +241,28 @@ public class PlayerController : NetworkBehaviour
         nextWoodCreak = Time.time + duration + Random.Range(90f, 180f);
     }
 
+    private AudioSource bunkerStructure;
+    private bool bunkerWasPowered;
+    private bool wasInsideBunker;
+
     private void UpdateBunkerVentilation()
     {
-        bool poweredBunker = oxygenSystem != null && oxygenSystem.IsInBunker() &&
-            (PowerSystem.Instance == null || !PowerSystem.Instance.IsPowerOut);
+        bool inside = oxygenSystem != null && oxygenSystem.IsInBunker();
+        bool poweredBunker = inside && (PowerSystem.Instance == null || !PowerSystem.Instance.IsPowerOut);
+        if (inside && wasInsideBunker && poweredBunker != bunkerWasPowered)
+        {
+            if (bunkerStructure == null)
+            {
+                bunkerStructure = gameObject.AddComponent<AudioSource>();
+                bunkerStructure.playOnAwake = false;
+                bunkerStructure.spatialBlend = 0f;
+                bunkerStructure.volume = .28f;
+            }
+            var clip = Resources.Load<AudioClip>(poweredBunker ? "BunkerPowerRestore" : "BunkerPowerDrop");
+            if (clip != null) bunkerStructure.PlayOneShot(clip);
+        }
+        bunkerWasPowered = poweredBunker;
+        wasInsideBunker = inside;
         if (!poweredBunker)
         {
             if (bunkerVentilation != null && bunkerVentilation.isPlaying) bunkerVentilation.Stop();
@@ -269,6 +287,8 @@ public class PlayerController : NetworkBehaviour
         if (woodAmbience != null && nextWoodCreak != 0f)
             woodAmbience.Stop();
         nextWoodCreak = 0f;
+        wasInsideBunker = false;
+        if (bunkerStructure != null) bunkerStructure.Stop();
     }
 
     PlayerAnimationSnapshot localAnimation;

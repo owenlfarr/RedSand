@@ -203,9 +203,14 @@ public sealed class BlindLungeMonster : NetworkBehaviour
         if(!Authority||phase!=Phase.Lunging)return;
         var player=hit.collider.GetComponentInParent<PlayerController>();if(player==null)return;
         if(Online){var obj=player.GetComponent<NetworkObject>();if(!Living(obj))return;var life=player.GetComponent<NetworkOxygenState>();life.UseBlackDeathIntro.Value=false;life.IsDead.Value=true;KillOwnerClientRpc(new ClientRpcParams{Send=new ClientRpcSendParams{TargetClientIds=new[]{obj.OwnerClientId}}});}
-        else player.GetComponent<OxygenSystem>()?.MarkDeadFromMonster();
+        else
+        {
+            player.GetComponent<OxygenSystem>()?.MarkDeadFromMonster();
+            ShowLungeScare();
+        }
     }
-    [ClientRpc]void KillOwnerClientRpc(ClientRpcParams rpc=default){LocalDeathPresentations++;NetworkManager.LocalClient?.PlayerObject?.GetComponent<OxygenSystem>()?.MarkDeadFromMonster();}
+    [ClientRpc]void KillOwnerClientRpc(ClientRpcParams rpc=default){LocalDeathPresentations++;NetworkManager.LocalClient?.PlayerObject?.GetComponent<OxygenSystem>()?.MarkDeadFromMonster();ShowLungeScare();}
+    void ShowLungeScare() => LocalJumpscarePresentation.Show(null, Resources.Load<AudioClip>("BlindClawStrike"), 1.4f, model: transform);
     bool Living(NetworkObject obj)=>obj!=null&&obj.IsSpawned&&obj.TryGetComponent<NetworkOxygenState>(out var life)&&!life.IsDead.Value;
     bool TryPlayer(ulong id,out PlayerController player){player=null;if(!Online)return false;if(!NetworkManager.ConnectedClients.TryGetValue(id,out var c)||!Living(c.PlayerObject))return false;player=c.PlayerObject.GetComponent<PlayerController>();return player!=null;}
     public static bool Finite(Vector3 v)=>!float.IsNaN(v.x)&&!float.IsNaN(v.y)&&!float.IsNaN(v.z)&&!float.IsInfinity(v.x)&&!float.IsInfinity(v.y)&&!float.IsInfinity(v.z);

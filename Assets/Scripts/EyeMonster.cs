@@ -120,7 +120,11 @@ public sealed class EyeMonster : NetworkBehaviour
             if(yeller.Tick(this,motor,chaseSpeed,out var called)){localMode=(int)Mode.Chasing;movedThisFrame=true;Present();return;}
             if(yeller.Released)PickDestination();
             TickMovement(alive?player.transform:null,watched);
-            if(alive&&CanKill(player.transform)) life?.MarkDeadFromMonster();
+            if (alive && CanKill(player.transform))
+            {
+                life?.MarkDeadFromMonster();
+                ShowScare();
+            }
         }
         Present();
     }
@@ -258,7 +262,11 @@ public sealed class EyeMonster : NetworkBehaviour
         if(victim==null)return;
         victim.GetComponent<OxygenSystem>()?.MarkDeadFromMonster();
         LocalDeathPresentations++;
+        ShowScare();
     }
+
+    void ShowScare() => LocalJumpscarePresentation.Show(null, null, 1.6f,
+        model: visual != null ? visual.transform : transform);
 
     // Compare the player's body to the motor, not two root pivots with different heights.
     public bool CanKill(Transform player)

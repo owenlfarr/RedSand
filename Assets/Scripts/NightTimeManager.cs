@@ -105,12 +105,14 @@ public partial class NightTimeManager : NetworkBehaviour
     internal void ReceiverKillClientRpc(ClientRpcParams rpc = default)
     {
         NetworkManager.LocalClient?.PlayerObject?.GetComponent<OxygenSystem>()?.MarkDeadFromMonster();
+        Receiver?.ShowScare();
     }
 
     void Start()
     {
         if (gameObject.scene.name == "Night 4") gameObject.AddComponent<HorizonWalker>();
-        if (PAScreecher.SupportsNight(gameObject.scene.name)) gameObject.AddComponent<PAScreecher>();
+        if (PAScreecher.SupportsNight(gameObject.scene.name))
+            CustomNight.ApplyScreecher(gameObject.AddComponent<PAScreecher>());
         if (ReceiverMonster.SpawnChance(RadarWearRules.NightNumber(gameObject.scene.name)) > 0f)
             Receiver = gameObject.AddComponent<ReceiverMonster>();
         CrewStressMonitor.Install();
@@ -278,13 +280,14 @@ public partial class NightTimeManager : NetworkBehaviour
             var progression = NetworkManager.Singleton.GetComponent<Networking.NetworkLevelProgression>();
             if (progression == null)
                 progression = NetworkManager.Singleton.gameObject.AddComponent<Networking.NetworkLevelProgression>();
-            progression.TransferToLevel(nextSceneName, showDawnCard);
+            progression.TransferToLevel(nextSceneName, showDawnCard, completedNight: true);
         }
         else
         {
             var player = FindObjectOfType<OxygenSystem>();
             if (player != null && !player.IsDead())
             {
+                CustomNight.RecordClear(gameObject.scene.name);
                 if (Networking.NightStartUnlock.UnlocksOnClear(gameObject.scene.name))
                     Networking.NightStartUnlock.Grant();
                 StartCoroutine(NightTransition.Instance.CompleteOffline(nextSceneName, showDawnCard, nightCard: showDawnCard));
@@ -304,7 +307,9 @@ public partial class NightTimeManager : NetworkBehaviour
     [ClientRpc]
     private void UnlockNightStartsClientRpc(ClientRpcParams rpc = default)
     {
-        Networking.NightStartUnlock.Grant();
+        CustomNight.RecordClear(gameObject.scene.name);
+        if (Networking.NightStartUnlock.UnlocksOnClear(gameObject.scene.name))
+            Networking.NightStartUnlock.Grant();
     }
 
     [ClientRpc]
@@ -318,6 +323,22 @@ public partial class NightTimeManager : NetworkBehaviour
 
     private System.Collections.IEnumerator CompleteCampaign(bool showDawnCard)
     {
+        if (IsNetworkSessionActive())
+        {
+            var survivors = new System.Collections.Generic.List<ulong>();
+            foreach (var entry in NetworkManager.ConnectedClients)
+            {
+                var player = entry.Value.PlayerObject;
+                if (player != null && player.TryGetComponent<OxygenSystem>(out var oxygen) && !oxygen.IsDead())
+                    survivors.Add(entry.Key);
+            }
+            GrantNightStartsTo(survivors.ToArray());
+        }
+        else
+        {
+            var oxygen = FindFirstObjectByType<OxygenSystem>();
+            if (oxygen != null && !oxygen.IsDead()) CustomNight.RecordClear(gameObject.scene.name);
+        }
         yield return NightTransition.Instance.CoverForLoad("MainMenu", showDawnCard);
         if (IsNetworkSessionActive()) NightTransition.Instance.ReturnPartyToMenu();
         else SceneManager.LoadScene("MainMenu");

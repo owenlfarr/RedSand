@@ -42,7 +42,12 @@ public class SCameraNightVisionInteraction : MonoBehaviour
                 station => station.gameObject.scene == gameObject.scene && station.lens != null);
             System.Array.Sort(stations, (a,b) => string.CompareOrdinal(a.sector,b.sector));
         }
-        if (sCamera == null || stations.Length == 0) { Debug.LogError("Security console is missing its camera or exterior stations.", this); return; }
+        if (sCamera == null || stations.Length == 0 ||
+            System.Array.Exists(stations, station => station == null || station.lens == null))
+        {
+            Debug.LogError("Security console is missing its camera or exterior stations.", this);
+            return;
+        }
         // Only the station capture writes to this per-console output. A shared
         // scene asset must not let another camera overwrite the security feed.
         authoredFeed = sCamera.targetTexture;
@@ -69,10 +74,10 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         capture = new RenderTexture(feed.width, feed.height, 24, RenderTextureFormat.ARGB32)
             { name = "Exterior station frame" };
         stationCamera.targetTexture = capture;
-        sCamera.targetTexture = feed;
         var infraredShader = Resources.Load<Shader>("SecurityInfrared");
         if (infraredShader != null && infraredShader.isSupported) infraredMaterial = new Material(infraredShader);
         BuildDisplay();
+        BuildAudioTerminal();
         originalMask = stationCamera.cullingMask;
         stationCamera.clearFlags = CameraClearFlags.SolidColor;
         stationCamera.backgroundColor = new Color(.007f,.012f,.011f);
@@ -162,7 +167,13 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         else if (atConsole)
         {
             hint = "[E] VIEW CAMERAS";
-            if (Input.GetKeyDown(interactionKey)) { viewing = Viewing = true; display.gameObject.SetActive(true); nextFrame = 0f; hint = null; }
+            if (AtAudioTerminal(player.transform)) UpdateAudioTerminal();
+            if (Input.GetKeyDown(interactionKey))
+            {
+                viewing = Viewing = true;
+                nextFrame = 0f;
+                hint = null;
+            }
         }
         else if (clock != null)
         {
@@ -184,8 +195,6 @@ public class SCameraNightVisionInteraction : MonoBehaviour
     void LateUpdate()
     {
         if (feed == null || stationCamera == null) return;
-        // The authored camera is a configuration reference, not a second writer.
-        sCamera.enabled = false;
         bool failed = Failed;
         if (Time.unscaledTime >= nextFrame || failed != lastFailure)
         {
@@ -223,6 +232,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         signal.enabled = failed;
         heading.text = $"PERIMETER   /   CAM {channel+1:00}     {stations[channel].sector.ToUpperInvariant()}       {(failed ? "OFFLINE" : "LIVE")}      {clock?.CurrentHour:00}:{clock?.CurrentMinute:00}";
         controls.text = $"LMB  NEXT     RMB  PREVIOUS     N  INFRARED {(infrared ? "ON" : "OFF")}     E  EXIT";
+        if (!display.gameObject.activeSelf) display.gameObject.SetActive(true);
     }
     Canvas Overlay(string title,int order)
     {
@@ -261,7 +271,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
             interactionPromptText.rectTransform.anchoredPosition = new Vector2(0,-170);
         }
         interactionPromptText.gameObject.SetActive(false);
-        display = Overlay("Perimeter monitor",30000);
+        display = Overlay("Perimeter monitor",30001);
         var backing = new GameObject("Screen",typeof(RectTransform),typeof(Image)).GetComponent<Image>();
         backing.transform.SetParent(display.transform,false);
         backing.color = new Color(.018f,.026f,.023f,1f);
@@ -291,7 +301,87 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         foreach (var binding in screenBindings)
             if (binding.Renderer != null) binding.Renderer.SetPropertyBlock(binding.Previous, binding.Slot);
         foreach (var image in imageBindings) if (image != null) image.texture = authoredFeed;
-        if (sCamera != null) sCamera.targetTexture = authoredFeed;
         if (feed != null) Destroy(feed);
+    }
+
+    Transform audioTerminal;
+    AudioSource[] speakers;
+    int speakerChannel;
+    float speakerReadyAt;
+
+    internal bool AtAudioTerminal(Transform crew) =>
+        audioTerminal != null && Vector3.Distance(crew.position, audioTerminal.position) <= 3f;
+
+    internal Vector3 SpeakerPosition(int index) =>
+        stations[index].lens.TransformPoint(new Vector3(.34f, -.23f, .28f));
+
+    internal void PlaySpeaker(int index)
+    {
+        if (speakers == null || index < 0 || index >= speakers.Length) return;
+        speakers[index].Play();
+        speakerReadyAt = Time.unscaledTime + 8f;
+    }
+
+    void UpdateAudioTerminal()
+    {
+        if (Input.GetKeyDown(KeyCode.LeftBracket)) speakerChannel = (speakerChannel + stations.Length - 1) % stations.Length;
+        if (Input.GetKeyDown(KeyCode.RightBracket)) speakerChannel = (speakerChannel + 1) % stations.Length;
+        bool ready = Time.unscaledTime >= speakerReadyAt;
+        bool funded = Drill != null && Drill.Current.Gold > 0;
+        if (ready && funded && Input.GetKeyDown(KeyCode.G)) clock?.RequestSpeaker(speakerChannel, player);
+        string status = !ready ? "COOLDOWN" : funded ? "[G] PLAY FOR 1 GOLD" : "NEEDS 1 GOLD";
+        hint += $"\nSPEAKER {speakerChannel + 1:00} / {stations[speakerChannel].sector}    [ / ] SELECT    {status}";
+    }
+
+    void BuildAudioTerminal()
+    {
+        var console = interactionTarget != null ? interactionTarget : transform;
+        audioTerminal = new GameObject("Audio diversion computer").transform;
+        audioTerminal.SetParent(console, false);
+        audioTerminal.localPosition = new Vector3(.82f, 0, 0);
+        Color casing = new Color(.17f, .19f, .18f);
+        CreateEquipment("Terminal display", audioTerminal, new Vector3(0,.12f,0), new Vector3(.55f,.33f,.17f), casing);
+        CreateEquipment("Terminal screen", audioTerminal, new Vector3(0,.13f,-.094f), new Vector3(.47f,.24f,.023f), new Color(.10f,.28f,.21f));
+        CreateEquipment("Terminal controls", audioTerminal, new Vector3(0,-.095f,-.11f), new Vector3(.48f,.04f,.27f), casing);
+        var label = new GameObject("Audio diversion display").AddComponent<TextMeshPro>();
+        label.transform.SetParent(audioTerminal, false);
+        label.transform.localPosition = new Vector3(0,.13f,-.114f);
+        label.transform.localScale = Vector3.one * .07f;
+        label.rectTransform.sizeDelta = new Vector2(6f, 2.6f);
+        label.fontSize = 7f;
+        label.alignment = TextAlignmentOptions.Center;
+        label.text = "AUDIO\nDIVERSION";
+        var clip = Resources.Load<AudioClip>("PerimeterSpeakerDecoy");
+        speakers = new AudioSource[stations.Length];
+        for (int i = 0; i < stations.Length; i++)
+        {
+            var station = stations[i];
+            var speaker = CreateEquipment(station.sector + " speaker", station.lens,
+                new Vector3(.34f, -.23f, .28f), new Vector3(.24f,.20f,.18f), new Color(.16f,.17f,.16f));
+            CreateEquipment("Speaker grille", speaker, new Vector3(0,0,.53f),
+                new Vector3(.82f,.75f,.12f), new Color(.06f,.07f,.07f));
+            var source = speakers[i] = speaker.gameObject.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.clip = clip;
+            source.spatialBlend = 1f;
+            source.rolloffMode = AudioRolloffMode.Linear;
+            source.minDistance = 3f;
+            source.maxDistance = 40f;
+            source.dopplerLevel = 0f;
+        }
+    }
+
+    static Transform CreateEquipment(string label, Transform parent, Vector3 offset, Vector3 scale, Color color)
+    {
+        var part = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        part.name = label;
+        part.GetComponent<Collider>().enabled = false;
+        var property = new MaterialPropertyBlock();
+        property.SetColor("_Color", color);
+        part.GetComponent<Renderer>().SetPropertyBlock(property);
+        part.transform.SetParent(parent, false);
+        part.transform.localPosition = offset;
+        part.transform.localScale = scale;
+        return part.transform;
     }
 }

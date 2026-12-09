@@ -65,7 +65,7 @@ internal sealed class ReceiverMonster : MonoBehaviour
             if (!rolled)
             {
                 rolled = true;
-                spawnedThisNight = Random.value < SpawnChance(RadarWearRules.NightNumber(gameObject.scene.name));
+                spawnedThisNight = Random.value < CustomNight.ReceiverChance(SpawnChance(RadarWearRules.NightNumber(gameObject.scene.name)));
             }
             if (!spawnedThisNight) return;
             if (clock.NightEnded)
@@ -278,11 +278,17 @@ internal sealed class ReceiverMonster : MonoBehaviour
         return closest;
     }
 
+    internal void ShowScare()
+    {
+        if (body != null) LocalJumpscarePresentation.Show(null, null, 1.6f, model: body.transform);
+    }
+
     private void Kill(PlayerController player)
     {
         if (!Online)
         {
             player.GetComponent<OxygenSystem>().MarkDeadFromMonster();
+            ShowScare();
             return;
         }
         var life = player.GetComponent<NetworkOxygenState>();
