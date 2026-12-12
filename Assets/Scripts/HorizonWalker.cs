@@ -13,7 +13,7 @@ public partial class NightTimeManager
 // Presentation only: no enemy AI, colliders, damage, or gameplay noise reports.
 public sealed class HorizonWalker : MonoBehaviour
 {
-    public const float Duration = 180f, StepInterval = 5f, Height = 1600f;
+    public const float Duration = 60f, StepInterval = 5f, Height = 1600f;
     const float TriggerDelay = 90f;
     static HorizonWalker active;
     NightTimeManager clock;
@@ -25,10 +25,17 @@ public sealed class HorizonWalker : MonoBehaviour
     Transform body;
     Transform model;
     Transform head;
-    Quaternion headOrientation;
-    readonly Transform[] gaitBones = new Transform[6];
-    readonly Quaternion[] restRotations = new Quaternion[6];
-    readonly Vector3[] swingAxes = new Vector3[6];
+    Quaternion headRest;
+    Quaternion modelRest;
+    Renderer lens;
+    Transform beam;
+    Light searchlight;
+    Mesh beamMesh;
+    Material beamMaterial, lensMaterial;
+    Vector2 mapMin, mapMax;
+    readonly Transform[] gaitBones = new Transform[8];
+    readonly Quaternion[] restRotations = new Quaternion[8];
+    readonly Vector3[] swingAxes = new Vector3[8];
     Material material;
     readonly System.Collections.Generic.List<Material> surfaceMaterials = new();
     AudioSource steps;
@@ -43,7 +50,7 @@ public sealed class HorizonWalker : MonoBehaviour
     void Update()
     {
         if(Online && !clock.IsSpawned)return;
-        if(clock.NightEnded){if(body!=null)body.gameObject.SetActive(false);return;}
+        if(clock.NightEnded){if(body!=null)body.gameObject.SetActive(false);if(beam!=null)beam.gameObject.SetActive(false);return;}
         if(!Online || clock.IsServer)
         {
             if(!NightTransition.BlocksGameplay)elapsedGameplay+=Time.deltaTime;
@@ -54,10 +61,11 @@ public sealed class HorizonWalker : MonoBehaviour
         if(Online){from=clock.HorizonFrom.Value;to=clock.HorizonTo.Value;observer=clock.HorizonObserver.Value;}
         float age=(float)(Now-begins);
         if(age<0)return;
-        if(age>=Duration){if(body!=null)body.gameObject.SetActive(false);return;}
+        if(age>=Duration){if(body!=null)body.gameObject.SetActive(false);if(beam!=null)beam.gameObject.SetActive(false);return;}
         if(body==null)Build();
         if(body==null)return;
         body.gameObject.SetActive(true);
+        if(beam!=null)beam.gameObject.SetActive(true);
         if(presentedBegins!=begins){presentedBegins=begins;hasPresented=false;lastStep=-1;PrepareRoute();}
         body.position=Vector3.Lerp(from,to,age/Duration);
         float sample=age/Duration*(routeHeights.Length-1);
@@ -65,7 +73,7 @@ public sealed class HorizonWalker : MonoBehaviour
         var position=body.position;
         position.y=Mathf.Lerp(routeHeights[segment],routeHeights[segment+1],sample-segment);
         body.position=position;
-        body.rotation=Quaternion.LookRotation(to-from,Vector3.up);
+        body.rotation=Quaternion.LookRotation((to-from).normalized+Vector3.ProjectOnPlane(observer-body.position,Vector3.up).normalized*.65f,Vector3.up);
         float fade=Mathf.SmoothStep(0,1,age/8)*Mathf.SmoothStep(0,1,(Duration-age)/12);
         foreach(var surface in surfaceMaterials){
             surface.SetFloat("_Visibility",fade);
@@ -73,7 +81,7 @@ public sealed class HorizonWalker : MonoBehaviour
             surface.SetFloat("_HazeTop",body.position.y+Height*.51f);
         }
         Pose(age);
-        LookAround(age);
+        SweepLight(age,fade);
         int beat=Mathf.FloorToInt(age/StepInterval);
         // Do not replay old impacts when joining or returning from loading.
         if(!NightTransition.BlocksGameplay && beat!=lastStep && (hasPresented || age-beat*StepInterval<.2f))
@@ -102,6 +110,7 @@ public sealed class HorizonWalker : MonoBehaviour
     void Begin()
     {
         if(!BunkerTablet.TryGetMapBounds(gameObject.scene,out var min,out var max))return;
+        mapMin=min;mapMax=max;
         // Keep the feet just behind the ridge. A fixed -500 offset buries the
         // entire model below terrain, where depth testing correctly hides it.
         float y=0;
@@ -154,24 +163,35 @@ public sealed class HorizonWalker : MonoBehaviour
     void Build()
     {
         var shader=Resources.Load<Shader>("HorizonWalker");
-        var prefab=Resources.Load<GameObject>("HorizonOrc");
+        var prefab=Resources.Load<GameObject>("Lamplighter");
         if(shader==null||!shader.isSupported||prefab==null){enabled=false;Debug.LogError("Horizon walker model or shader unavailable.");return;}
         body=new GameObject("Distant horizon walker (harmless)").transform;
         body.SetParent(transform,false);
         model=Instantiate(prefab,body,false).transform;
-        model.name="monster_non_anim_orc";
-        model.localPosition=Vector3.zero;model.localRotation=Quaternion.identity;
+        model.name="Horizon Giant";
+        model.localPosition=Vector3.zero;
         foreach(var animator in model.GetComponentsInChildren<Animator>(true))animator.enabled=false;
         foreach(var collider in model.GetComponentsInChildren<Collider>(true)){collider.enabled=false;Destroy(collider);}
         var renderers=model.GetComponentsInChildren<Renderer>(true);
         if(renderers.Length==0){enabled=false;Destroy(body.gameObject);body=null;return;}
-        model.localScale=Vector3.one;
+        head=Bone("Lantern");
+        var lensTransform=Bone("LampGlass");
+        if(head==null || lensTransform==null || (lens=lensTransform.GetComponent<Renderer>())==null)
+        { Debug.LogError("Horizon spotlight model is missing its lantern.");Destroy(body.gameObject);body=null;enabled=false;return; }
+        Vector3 opticalAxis=lens.bounds.center-head.position;
+        // Recover the anatomical frame even when the FBX root has an axis conversion.
+        Vector3 shoulders=Bone("ArmR").position-Bone("ArmL").position;
+        Vector3 up=Vector3.Cross(opticalAxis,shoulders).normalized;
+        if(Vector3.Dot(up,head.position-Bone("LegLShin").position)<0) up=-up;
+        model.rotation=Quaternion.Inverse(Quaternion.LookRotation(opticalAxis,up))*model.rotation;
+        modelRest=model.localRotation;
+        Vector3 importedScale=model.localScale;
         var bounds=renderers[0].bounds;
         foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
         // Preserve the requested model scale while normalizing the presentation
         // parent to a horizon-sized creature, independent of imported FBX units.
         body.localScale=Vector3.one*(Height/(8f*Mathf.Max(.01f,bounds.size.y)));
-        model.localScale=new Vector3(8f,8f,8f);
+        model.localScale=importedScale*8f;
         bounds=renderers[0].bounds;
         foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
         model.position-=new Vector3(bounds.center.x-body.position.x,bounds.min.y-body.position.y,bounds.center.z-body.position.z);
@@ -183,73 +203,87 @@ public sealed class HorizonWalker : MonoBehaviour
             {
                 var original=slots[i];
                 var surface=new Material(material);
-                if(original!=null && original.HasProperty("_MainTex")) {
+                if(original!=null && (original.name.Contains("hide") || original.name.Contains("ridges") || original.name.Contains("Scar tissue")))
+                    surface.mainTexture=Resources.Load<Texture2D>("LamplighterHide");
+                else if(original!=null && original.HasProperty("_MainTex"))
                     surface.mainTexture=original.mainTexture;
-                    surface.mainTextureScale=original.mainTextureScale;surface.mainTextureOffset=original.mainTextureOffset;
-                }
                 surfaceMaterials.Add(surface);slots[i]=surface;
             }
             renderer.sharedMaterials=slots;
             renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;renderer.receiveShadows=false;
             if(renderer is SkinnedMeshRenderer skin)skin.updateWhenOffscreen=true;
         }
-        // The non-animated orc ships in a reference pose. Relax its arms first,
-        // then drive the existing skeleton with a slow alternating walking gait.
-        for(int side=0;side<2;side++)
-        {
-            string suffix=side==0?".L":".R";
-            var arm=Bone("upper_arm"+suffix);var elbow=Bone("forearm"+suffix);
-            if(arm!=null&&elbow!=null)
-                arm.rotation=Quaternion.FromToRotation(elbow.position-arm.position,model.TransformDirection(new Vector3(side==0?.18f:-.18f,-1,.08f)))*arm.rotation;
-        }
-        string[] names={"thigh.L","thigh.R","shin.L","shin.R","upper_arm.L","upper_arm.R"};
+        string[] names={"ArmL","ArmR","ArmLShin","ArmRShin","LegL","LegR","LegLShin","LegRShin"};
         for(int i=0;i<names.Length;i++)
         {
             var bone=gaitBones[i]=Bone(names[i]);if(bone==null)continue;
             restRotations[i]=bone.localRotation;
-            swingAxes[i]=bone.parent.InverseTransformDirection(model.right).normalized;
+            swingAxes[i]=bone.parent.InverseTransformDirection(body.right).normalized;
         }
-        head=Bone("spine.006");
-        if(head!=null)
+        headRest=head.localRotation;
+        lensMaterial=new Material(material);
+        surfaceMaterials.Add(lensMaterial);
+        lens.sharedMaterial=lensMaterial;
+        beamMaterial=new Material(Resources.Load<Shader>("HorizonSearchlight"));
+        beam=new GameObject("Horizon searchlight beam").transform;
+        beam.SetParent(transform,false);
+        var vertices=new Vector3[66];var colors=new Color[66];var triangles=new int[192];
+        for(int i=0;i<=32;i++)
         {
-            // This rig's head bone has a different forward axis from the model.
-            headOrientation=Quaternion.Inverse(model.rotation)*head.rotation;
-            var eyes=Bone("Eyes");
-            if(eyes!=null && !eyes.IsChildOf(head))eyes.SetParent(head,true);
+            float angle=i*Mathf.PI/16;
+            var ring=new Vector3(Mathf.Cos(angle),Mathf.Sin(angle),0);
+            vertices[2*i]=ring*.025f; vertices[2*i+1]=ring*.22f+Vector3.forward;
+            colors[2*i]=Color.white;colors[2*i+1]=new Color(1,1,1,.25f);
+            if(i==32)continue;
+            int k=i*6,v=i*2;
+            triangles[k]=v;triangles[k+1]=v+1;triangles[k+2]=v+2;
+            triangles[k+3]=v+2;triangles[k+4]=v+1;triangles[k+5]=v+3;
         }
+        beamMesh=new Mesh{vertices=vertices,triangles=triangles,colors=colors};
+        beam.gameObject.AddComponent<MeshFilter>().sharedMesh=beamMesh;
+        beam.gameObject.AddComponent<MeshRenderer>().sharedMaterial=beamMaterial;
+        searchlight=beam.gameObject.AddComponent<Light>();
+        searchlight.type=LightType.Spot;searchlight.spotAngle=25;searchlight.innerSpotAngle=17;
+        searchlight.color=new Color(1,.82f,.58f);searchlight.intensity=10;
+        searchlight.renderMode=LightRenderMode.Auto;
+        searchlight.shadows=LightShadows.None;
         var audio=new GameObject("Distant footfalls");audio.transform.SetParent(body,false);
         steps=audio.AddComponent<AudioSource>();steps.playOnAwake=false;steps.spatialBlend=.35f;steps.dopplerLevel=0;steps.minDistance=800;steps.maxDistance=15000;steps.rolloffMode=AudioRolloffMode.Linear;
         steps.clip=Resources.Load<AudioClip>("HorizonFootstep");lowPass=audio.AddComponent<AudioLowPassFilter>();
     }
     void Pose(float age)
     {
-        float cycle=age*Mathf.PI/StepInterval;
-        model.localRotation = Quaternion.Euler(Mathf.Sin(cycle * 2f) * 1.8f, 0f, Mathf.Sin(cycle) * 2.4f);
+        float cycle=age*Mathf.PI/StepInterval+Mathf.PI*.5f;
+        model.localRotation=Quaternion.Euler(Mathf.Sin(cycle*2)*.6f,0,Mathf.Sin(cycle)*1.2f)*modelRest;
         for(int i=0;i<gaitBones.Length;i++)
         {
             if(gaitBones[i]==null)continue;
-            float phase=cycle+(i%2==0?0:Mathf.PI);
-            float angle=i<2?Mathf.Sin(phase)*16f:i<4?Mathf.Max(0,Mathf.Sin(phase))*22f:-Mathf.Sin(phase)*9f;
+            float phase=cycle+((i==0||i==2||i==5||i==7)?Mathf.PI:0);
+            float angle=(i==2||i==3||i==6||i==7)?Mathf.Max(0,Mathf.Sin(phase))*19:Mathf.Sin(phase)*14;
             gaitBones[i].localRotation=Quaternion.AngleAxis(angle,swingAxes[i])*restRotations[i];
         }
     }
-    void LookAround(float age)
+    void SweepLight(float age,float fade)
     {
-        if(head==null)return;
-        // Derive each glance from the shared event time. No local-player target
-        // or frame-dependent interpolation, including for late joiners.
-        const float cycleSeconds=26f, turnSeconds=3.5f;
-        int cycle=Mathf.FloorToInt(age/cycleSeconds);
-        long stamp=System.BitConverter.DoubleToInt64Bits(Begins);
-        var random=new System.Random(unchecked((int)(stamp^(stamp>>32))^cycle*7919));
-        float starts=10f+(float)random.NextDouble()*4f;
-        float hold=2f+(float)random.NextDouble()*2f;
-        float yaw=(random.Next(2)==0?-1:1)*(25f+(float)random.NextDouble()*35f);
-        float pitch=-8f+(float)random.NextDouble()*22f;
-        float phase=age-cycle*cycleSeconds-starts;
-        float amount=Mathf.SmoothStep(0,1,Mathf.Clamp01(phase/turnSeconds))
-            *(1-Mathf.SmoothStep(0,1,Mathf.Clamp01((phase-turnSeconds-hold)/turnSeconds)));
-        head.rotation=model.rotation*Quaternion.Euler(pitch*amount,yaw*amount,0)*headOrientation;
+        if(head==null || lens==null || beam==null)return;
+        // A shared event time produces the same map sweep for every player.
+        if(mapMin==mapMax) BunkerTablet.TryGetMapBounds(gameObject.scene,out mapMin,out mapMax);
+        float x=Mathf.Lerp(mapMin.x,mapMax.x,.5f+.32f*Mathf.Sin(age*.11f));
+        float z=Mathf.Lerp(mapMin.y,mapMax.y,.44f+.20f*Mathf.Sin(age*.07f+1));
+        Vector3 target=NightTimeManager.WeatherGround(new Vector3(x,0,z));
+        head.localRotation=headRest;
+        Vector3 direction=(target-head.position).normalized;
+        Vector3 forward=(lens.bounds.center-head.position).normalized;
+        if(direction.sqrMagnitude<.01f || forward.sqrMagnitude<.01f)return;
+        head.rotation=Quaternion.FromToRotation(forward,direction)*head.rotation;
+        Vector3 start=lens.bounds.center;
+        float length=Vector3.Distance(start,target);
+        beam.SetPositionAndRotation(start,Quaternion.LookRotation(direction));
+        beam.localScale=Vector3.one*length;
+        searchlight.range=length*2.5f;
+        searchlight.intensity=1.3f*fade;
+        lensMaterial.SetColor("_LampEmission",new Color(.38f,.32f,.22f));
+        beamMaterial.SetColor("_Tint",new Color(.8f,.78f,.68f,.009f*fade));
     }
-    void OnDestroy(){if(active==this)active=null;if(material!=null)Destroy(material);foreach(var surface in surfaceMaterials)if(surface!=null)Destroy(surface);}
+    void OnDestroy(){if(active==this)active=null;if(material!=null)Destroy(material);foreach(var surface in surfaceMaterials)if(surface!=null)Destroy(surface);if(beamMaterial!=null)Destroy(beamMaterial);if(beamMesh!=null)Destroy(beamMesh);}
 }

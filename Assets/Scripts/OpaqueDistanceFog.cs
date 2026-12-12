@@ -48,17 +48,25 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
     internal void RenderFog(RenderTexture source, RenderTexture destination, float dust)
     {
         string scene = SceneManager.GetActiveScene().name;
-        bool nativeFog = scene == "Night1_MultiplayerTest" || scene == "Night 2" || scene == "Night 1";
+        bool nativeFog = NightTransition.IsNightScene(scene);
         if (material == null || (!nativeFog && dust <= 0f))
         {
             Graphics.Blit(source, destination);
             return;
         }
-        float start = Mathf.Lerp(fogStart, 7f, dust);
+        bool lateNight = nativeFog && RadarWearRules.NightNumber(scene) >= 3;
+        float start = Mathf.Lerp(lateNight ? 20f : fogStart, 7f, dust);
         material.SetFloat("_FogStart", start);
-        material.SetFloat("_FogEnd", Mathf.Max(start + 1f, Mathf.Lerp(fogEnd, 33f, dust)));
-        material.SetColor("_FogColor", Color.Lerp(Color.black, new Color(.053f, .024f, .014f), dust));
+        material.SetFloat("_FogEnd", Mathf.Max(start + 1f, Mathf.Lerp(lateNight ? 80f : fogEnd, 33f, dust)));
+        material.SetColor("_FogColor", Color.black);
         material.SetFloat("_DustDensity", dust);
+        material.SetFloat("_NightHaze", lateNight ? 1f : 0f);
+        if (MeteorGlow.RequiredViewDistance(view.transform.position) <= 0 && HorizonWalker.RequiredViewDistance(view.transform.position) <= 0)
+        {
+            material.SetTexture("_MeteorTex", Texture2D.blackTexture);
+            Graphics.Blit(source,destination,material);
+            return;
+        }
         int samples=view.allowMSAA?Mathf.Max(1,view.targetTexture!=null?view.targetTexture.antiAliasing:QualitySettings.antiAliasing):1;
         var meteor=RenderTexture.GetTemporary(source.width,source.height,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Default,samples);
         try{
