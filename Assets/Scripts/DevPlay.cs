@@ -19,7 +19,8 @@ public sealed class DevPlay : MonoBehaviour
     PlayerController player;
     TMP_Text selection, status, oxygenLabel, speedLabel;
     TMP_FontAsset font;
-    int selected;
+    string selectedScene;
+    bool launching;
     bool infiniteOxygen, fast;
     float walk, sprint;
     Vector3 spawn;
@@ -43,7 +44,7 @@ public sealed class DevPlay : MonoBehaviour
         if(mode != LoadSceneMode.Single) return;
         if(ui != null) Destroy(ui);
         panel = null;
-        if(scene.name == "MainMenu") { Active = false; infiniteOxygen = fast = false; BuildLauncher(); return; }
+        if(scene.name == "MainMenu") { launching=false; Active = false; infiniteOxygen = fast = false; BuildLauncher(); return; }
         if(!Active) return;
         if(!NightTransition.IsNightScene(scene.name)) { Active = false; return; }
         foreach(var old in FindObjectsByType<PlayerController>(FindObjectsSortMode.None)) old.gameObject.SetActive(false);
@@ -107,32 +108,44 @@ public sealed class DevPlay : MonoBehaviour
     {
         BuildCanvas(); nights.Clear();
         for(int n=1;n<=7;n++) {string scene=n==1?"Night1_MultiplayerTest":"Night "+n;if(Application.CanStreamedLevelBeLoaded(scene))nights.Add(scene);}
-        selected=Mathf.Clamp(selected,0,Mathf.Max(0,nights.Count-1));
+        if(!nights.Contains(selectedScene)) selectedScene=nights.Count>0?nights[0]:null;
         var launcher=Box(ui.transform,"Dev launch",Vector2.zero,new Vector2(470,112),new Color(.015f,.02f,.018f,.97f));
         launcher.anchorMin=launcher.anchorMax=launcher.pivot=Vector2.zero;launcher.anchoredPosition=new Vector2(70,24);
         Label(launcher,"DEVELOPER  //  SOLO TEST",new Vector2(0,32),new Vector2(438,24),14);
         selection=Button(launcher,"",new Vector2(-105,-12),new Vector2(220,44),()=>choices.SetActive(!choices.activeSelf));
-        Button(launcher,"DEV PLAY",new Vector2(125,-12),new Vector2(210,44),Launch);
+        Button(launcher,"DEV PLAY",new Vector2(125,-12),new Vector2(210,44),()=>Launch(selectedScene));
         status=Label(launcher,"",new Vector2(0,-76),new Vector2(470,36),14);
         choices=Box(launcher,"Night dropdown",new Vector2(-105,65+nights.Count*23),new Vector2(220,nights.Count*46),Color.black).gameObject;
-        for(int i=0;i<nights.Count;i++){int index=i;Button(choices.transform,DisplayNight(i),new Vector2(0,(nights.Count-1)*23-i*46),new Vector2(216,44),()=>{selected=index;selection.text=DisplayNight(index)+"  v";choices.SetActive(false);});}
-        selection.text=nights.Count>0?DisplayNight(selected)+"  v":"NO NIGHTS";choices.SetActive(false);
+        for(int i=0;i<nights.Count;i++)
+        {
+            string scene=nights[i];
+            Button(choices.transform,DisplayNight(scene),new Vector2(0,(nights.Count-1)*23-i*46),new Vector2(216,44),()=>{
+                selectedScene=scene;
+                selection.text=DisplayNight(scene)+"  v";
+                choices.SetActive(false);
+                Launch(scene);
+            });
+        }
+        selection.text=selectedScene!=null?DisplayNight(selectedScene)+"  v":"NO NIGHTS";choices.SetActive(false);
     }
-    string DisplayNight(int index) => nights[index]=="Night1_MultiplayerTest"?"NIGHT 1":nights[index].ToUpperInvariant();
-    void Launch()
+    string DisplayNight(string scene) => scene=="Night1_MultiplayerTest"?"NIGHT 1":scene.ToUpperInvariant();
+    void Launch(string scene)
     {
+        if(launching || string.IsNullOrEmpty(scene)) return;
         var net=NetworkManager.Singleton;
         if(net==null || net.NetworkConfig.PlayerPrefab==null) {status.text="Player rig is not ready yet.";return;}
         if(net.IsListening || net.ShutdownInProgress) {status.text="Leave the lobby before starting a solo test.";return;}
         if(nights.Count==0)return;
         playerPrefab=net.NetworkConfig.PlayerPrefab;
         Active=true;infiniteOxygen=fast=false;
-        SceneManager.LoadScene(nights[selected]);
+        launching=true;
+        Debug.Log("[Dev Play] Loading "+scene);
+        SceneManager.LoadScene(scene,LoadSceneMode.Single);
     }
     void BuildTools()
     {
         BuildCanvas();
-        Label(ui.transform,"DEV SESSION  //  ESC: TOOLS",new Vector2(0,-500),new Vector2(480,30),16);
+        Label(ui.transform,DisplayNight(SceneManager.GetActiveScene().name)+"  //  ESC: TOOLS",new Vector2(0,-500),new Vector2(480,30),16);
         panel=Box(ui.transform,"Developer tools",Vector2.zero,new Vector2(880,840),new Color(.012f,.018f,.016f,.98f)).gameObject;
         Label(panel.transform,"DEVELOPER TOOLS",new Vector2(0,325),new Vector2(800,55),34);
         Label(panel.transform,"SOLO TEST  /  WORLD CONTINUES RUNNING",new Vector2(0,278),new Vector2(800,28),15);

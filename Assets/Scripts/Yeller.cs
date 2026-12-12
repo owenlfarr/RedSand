@@ -95,13 +95,25 @@ public sealed class YellerPursuit
     public bool WasAttracted {get;private set;}
     float gravity;readonly TerrainRockRoute route=new TerrainRockRoute();
     public bool Tick(Component monster,CharacterController motor,float speed,out PlayerController target){
-        bool was=WasAttracted;bool active=Yeller.TryAttract(monster,out target,out var bug);Released=was&&!active;WasAttracted=active;
+        bool was=WasAttracted;Yeller bug=null;
+        bool beacon=Lamplighter.TryCall(monster,monster.transform.position,out target);
+        bool active=beacon || Yeller.TryAttract(monster,out target,out bug);Released=was&&!active;WasAttracted=active;
         if(!active)return false;LastTarget=target;
         Vector3 delta=Vector3.ProjectOnPlane(target.transform.position-monster.transform.position,Vector3.up);Vector3 direction=delta.normalized;
         if(motor!=null){if(!motor.enabled)motor.enabled=true;var surface=TerrainRockNavigation.ForScene(monster.gameObject.scene);if(surface!=null&&surface.Ready)direction=route.Direction(motor,target.transform.position,direction);gravity=motor.isGrounded?-2:Mathf.Max(-40,gravity-25*Time.deltaTime);motor.Move(direction*Mathf.Min(delta.magnitude,speed*Time.deltaTime)+Vector3.up*gravity*Time.deltaTime);}
         else {Vector3 position=monster.transform.position+direction*Mathf.Min(delta.magnitude,speed*Time.deltaTime);foreach(var terrain in Terrain.activeTerrains){var o=terrain.transform.position;var size=terrain.terrainData.size;if(terrain.gameObject.scene==monster.gameObject.scene&&position.x>=o.x&&position.x<=o.x+size.x&&position.z>=o.z&&position.z<=o.z+size.z){position.y=terrain.SampleHeight(position)+o.y+.05f;break;}}monster.transform.position=position;}
         if(direction.sqrMagnitude>.01f)monster.transform.rotation=Quaternion.LookRotation(direction);
-        bug.ResolveContact(monster,target);return true;
+        if (beacon)
+        {
+            if (Vector3.Distance(monster.transform.position,target.transform.position)<=1.25f &&
+                Sees(monster,target,1.3f))
+            {
+                if(monster is PowerStationWatcher watcher) watcher.KillFromYeller(target);
+                else target.GetComponent<OxygenSystem>()?.MarkDeadFromMonster();
+            }
+        }
+        else bug.ResolveContact(monster,target);
+        return true;
     }
     public static bool Sees(Component monster,PlayerController player,float range)=>player!=null&&Vector3.Distance(monster.transform.position,player.transform.position)<=range&&Yeller.ClearSight(monster.transform.position+Vector3.up,player.transform.position+Vector3.up,monster.transform,player.transform);
 }

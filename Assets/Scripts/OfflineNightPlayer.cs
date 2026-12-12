@@ -13,7 +13,7 @@ public static class OfflineNightPlayer
     }
     static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
-        if (scene.name != "Night 1" && scene.name != "Night1_MultiplayerTest" && scene.name != "Night 2" && scene.name != "Night 3" && scene.name != "Night 4" && scene.name != "Night 5") return;
+        if (scene.name != "Night 1" && scene.name != "Night1_MultiplayerTest" && scene.name != "Night 2" && scene.name != "Night 3" && scene.name != "Night 4" && scene.name != "Night 5" && scene.name != "Night 6") return;
         if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening) return;
         PlayerController candidate = null;
         foreach (var root in scene.GetRootGameObjects())

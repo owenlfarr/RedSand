@@ -21,8 +21,6 @@ public class RadioBroadcastStation : MonoBehaviour
     private bool isBroadcasting;
     private bool ownsPrompt;
     private float nextStartAttempt;
-    private float nextReceiverReport;
-    private bool reportedReceiverBroadcast;
 
     private void Start()
     {
@@ -155,8 +153,6 @@ public class RadioBroadcastStation : MonoBehaviour
         if (Input.GetKey(InteractionKey))
         {
             StartBroadcasting();
-            bool online = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
-            ReportReceiverBroadcast(!online || (voiceChatManager != null && voiceChatManager.IsRadioBroadcasting));
             if(voiceChatManager!=null&&voiceChatManager.IsRadioBroadcasting)SurvivalTutorial.Report("Broadcast");
             ShowPrompt(voiceChatManager != null && voiceChatManager.IsRadioBroadcasting ? "Broadcasting..." : "Connecting PA...");
         }
@@ -187,7 +183,6 @@ public class RadioBroadcastStation : MonoBehaviour
 
     private void StopBroadcasting()
     {
-        ReportReceiverBroadcast(false);
         if (!isBroadcasting)
         {
             return;
@@ -195,29 +190,6 @@ public class RadioBroadcastStation : MonoBehaviour
 
         voiceChatManager?.EndRadioBroadcast();
         isBroadcasting = false;
-    }
-
-    private void ReportReceiverBroadcast(bool held)
-    {
-        var clock = NightTimeManager.Instance;
-        if (clock == null || clock.Receiver == null || clock.gameObject.scene != gameObject.scene) return;
-        if (held == reportedReceiverBroadcast && (!held || Time.unscaledTime < nextReceiverReport)) return;
-
-        bool online = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
-        if (online)
-        {
-            if (!clock.IsSpawned || clock.ReceiverPhase.Value == 0) return;
-            clock.ReportReceiverBroadcastServerRpc(held);
-        }
-        else
-        {
-            clock.Receiver.ReportBroadcast(localCameraTransform != null
-                ? localCameraTransform.GetComponentInParent<PlayerController>()
-                : null, held);
-        }
-
-        reportedReceiverBroadcast = held;
-        nextReceiverReport = Time.unscaledTime + 0.25f;
     }
 
     private void ShowPrompt(string text)

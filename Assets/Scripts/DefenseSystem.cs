@@ -366,13 +366,6 @@ public class DefenseSystem : NetworkBehaviour
         int affectedCount = 0;
         List<GameObject> threateningZombies = new List<GameObject>();
         List<string> neutralizedNames = new List<string>();
-        var receiver = NightTimeManager.Instance?.Receiver;
-        if (receiver != null && receiver.gameObject.scene == gameObject.scene &&
-            receiver.TryNeutralize(objectiveTransform.position, threatRadius, disableTime))
-        {
-            neutralizedNames.Add("- The Receiver");
-            affectedCount++;
-        }
         if (monsters.Length == 0 && affectedCount == 0)
         {
             DisplayDefenseResults("No threats detected.");

@@ -7,7 +7,7 @@ public sealed class CustomNight : MonoBehaviour
     const string ClearsKey = "Campaign.ClearedNights.v1";
     const int AllNights = 31;
     static bool active, menu;
-    static int blind = 10, crawler = 10, eye = 10, watcher = 10, rush = 10, screecher = 10, receiver = 10;
+    static int blind = 10, crawler = 10, eye = 10, watcher = 10, rush = 10, screecher = 10;
     public static bool Unlocked => (PlayerPrefs.GetInt(ClearsKey) & AllNights) == AllNights;
 
     internal static int MarkClear(int mask, string scene)
@@ -38,7 +38,7 @@ public sealed class CustomNight : MonoBehaviour
     static void ResetSession()
     {
         active = menu = false;
-        blind = crawler = eye = watcher = rush = screecher = receiver = 10;
+        blind = crawler = eye = watcher = rush = screecher = 10;
     }
 
     internal static void ApplyScreecher(PAScreecher monster)
@@ -49,9 +49,6 @@ public sealed class CustomNight : MonoBehaviour
         monster.checkInterval /= Difficulty(screecher);
     }
 
-    internal static float ReceiverChance(float defaultChance) =>
-        active ? Mathf.Clamp01(defaultChance * receiver / 10f) : defaultChance;
-
     void OnEnable() => SceneManager.sceneLoaded += Configure;
     void OnDisable() => SceneManager.sceneLoaded -= Configure;
 
@@ -61,6 +58,8 @@ public sealed class CustomNight : MonoBehaviour
         menu = false;
         if (scene.name != "Night 5") { active = false; return; }
         if (!active) return;
+        var clock = FindFirstObjectByType<NightTimeManager>();
+        if (clock != null) clock.nextSceneName = string.Empty;
 
         foreach (var monster in FindObjectsByType<BlindLungeMonster>(FindObjectsSortMode.None))
         {
@@ -115,7 +114,6 @@ public sealed class CustomNight : MonoBehaviour
         watcher = Level("Power Station Watcher", watcher);
         rush = Level("Rush", rush);
         screecher = Level("PA Screecher", screecher);
-        receiver = Level("Receiver", receiver);
         GUILayout.Space(12);
         if (GUILayout.Button("START NIGHT"))
         {

@@ -34,6 +34,9 @@ public sealed class SandStalker : NetworkBehaviour
     CharacterController motor;
     Animator visualAnimator;
     int hopAnimation;
+    Vector3 visualRest;
+    bool placedOnRoute;
+    float stalledHops;
     double hopStarted = -1;
     float hopProgress;
     AudioSource warningSource, diggingSource;
@@ -66,12 +69,15 @@ public sealed class SandStalker : NetworkBehaviour
     {
         motor = GetComponent<CharacterController>();
         motor.enabled = false;
+        motor.minMoveDistance = 0f;
         if (visual != null)
         {
+            visualRest = visual.transform.localPosition;
             visualAnimator = visual.GetComponentInChildren<Animator>(true);
             if (!burrow && visualAnimator != null)
             {
                 hopAnimation = Animator.StringToHash("Base Layer.Hop");
+                visualAnimator.applyRootMotion = false;
                 visualAnimator.speed = 0;
             }
         }
@@ -257,7 +263,18 @@ public sealed class SandStalker : NetworkBehaviour
             Snap(Ground(home)); phase = Phase.Roaming; nextScan = 0; until = 0;
             if (Online) DormantUntil.Value = 0;
         }
-        bool attracted=Yeller.TryAttract(this,out var screaming,out var caller);
+        if (!burrow && !placedOnRoute)
+        {
+            var surface = TerrainRockNavigation.ForScene(gameObject.scene);
+            if (surface != null && surface.Ready && UnityEngine.AI.NavMesh.SamplePosition(transform.position, out var hit, 24f, UnityEngine.AI.NavMesh.AllAreas))
+            {
+                if ((hit.position-transform.position).sqrMagnitude > .25f) Snap(Ground(hit.position));
+                home = transform.position;
+                nextWander = 0;
+                placedOnRoute = true;
+            }
+        }
+        bool attracted=Lamplighter.TryCall(this,transform.position,out var screaming) || Yeller.TryAttract(this,out screaming,out _);
         if(attracted){if(!yellerCalled||target!=screaming){strikePending=dodged=false;}target=screaming;phase=Phase.Chasing;yellerCalled=true;}
         else if(yellerCalled){yellerCalled=false;strikePending=dodged=false;if(Visible(target,sightRange)){Warn();}else{target=null;phase=Phase.Roaming;until=0;nextWander=0;}}
         if (phase != Phase.Roaming && !Living(target)) { Rest(burrow ? BurrowRespawnSeconds : 5); return; }
@@ -330,7 +347,18 @@ public sealed class SandStalker : NetworkBehaviour
             if (step.sqrMagnitude > 0)
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(step), 540 * Time.deltaTime);
             gravity = motor.isGrounded ? -2 : Mathf.Max(-40, gravity - 25 * Time.deltaTime);
+            Vector3 previous = transform.position;
             motor.Move(step + Vector3.up * gravity * Time.deltaTime);
+            if (!burrow && phase == Phase.Roaming)
+            {
+                if (Vector3.ProjectOnPlane(transform.position - previous, Vector3.up).sqrMagnitude > .00001f) stalledHops = 0;
+                else stalledHops += Time.deltaTime;
+                if (stalledHops > HopDuration + LandingPause + .5f)
+                {
+                    nextWander = 0;
+                    stalledHops = 0;
+                }
+            }
         }
     }
 
@@ -392,12 +420,15 @@ public sealed class SandStalker : NetworkBehaviour
     void Present()
     {
         if (visual != null) visual.SetActive(phase != Phase.Dormant && (!burrow || phase != Phase.Chasing));
-        if (!burrow && visualAnimator != null && visual.activeInHierarchy)
+        if (!burrow && visual != null && visual.activeInHierarchy)
         {
             double started = Online ? HopStarted.Value : hopStarted;
             float progress = started < 0 ? 0 : (float)(Now - started) * HopLandingPose / HopDuration;
             // The looping state is driven by the same hop clock as the authoritative movement.
-            visualAnimator.Play(hopAnimation, 0, Mathf.Clamp(progress, 0, .999f));
+            float flight = Mathf.Clamp01(progress / HopLandingPose);
+            visual.transform.localPosition = visualRest + Vector3.up * (.55f * 4 * flight * (1-flight));
+            if (visualAnimator != null && visualAnimator.runtimeAnimatorController != null)
+                visualAnimator.Play(hopAnimation, 0, Mathf.Clamp(progress, 0, HopLandingPose));
         }
         if (Online && seenCue != Cue.Value) { seenCue = Cue.Value; PlayWarning(); }
         bool underground = burrow && phase == Phase.Chasing;

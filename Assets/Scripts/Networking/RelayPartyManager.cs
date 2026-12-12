@@ -25,7 +25,7 @@ namespace Networking
 
         [Header("Scene")]
         [SerializeField] private string multiplayerSceneName = "Night1_MultiplayerTest";
-        [SerializeField, Range(0, 5), Tooltip("Editor-only starting night. Set to 0 to use the normal lobby choice.")]
+        [SerializeField, Range(0, 6), Tooltip("Editor-only starting night. Set to 0 to use the normal lobby choice.")]
         private int editorPlaytestStartingNight;
         private bool IsEditorPlaytest => Application.isEditor && editorPlaytestStartingNight > 0;
         public string SelectedStartingScene => IsEditorPlaytest

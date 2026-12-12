@@ -39,9 +39,6 @@ public sealed class MonsterGuideDiscovery : MonoBehaviour
         Check<PowerStationWatcher>(camera, "Watcher");
         Check<BlindLungeMonster>(camera, "Crawler");
         Check<Yeller>(camera, "Yeller");
-        var receiver = NightTimeManager.Instance?.Receiver;
-        if (receiver != null && receiver.VisibleBody is Transform receiverBody)
-            CheckSighting(camera, receiverBody, "Receiver");
         if (!HasSeen("Whisper") || !HasSeen("Burrow"))
         {
             foreach (var stalker in FindObjectsByType<SandStalker>(FindObjectsSortMode.None))

@@ -86,35 +86,19 @@ public partial class NightTimeManager : NetworkBehaviour
     }
 
     public NetworkVariable<double> PAScreechEndsAt = new NetworkVariable<double>();
-    internal readonly NetworkVariable<byte> ReceiverPhase = new NetworkVariable<byte>();
-    internal readonly NetworkVariable<Vector3> ReceiverPosition = new NetworkVariable<Vector3>();
-    internal readonly NetworkVariable<float> ReceiverYaw = new NetworkVariable<float>();
 
-    internal ReceiverMonster Receiver { get; private set; }
+    internal readonly NetworkVariable<Vector3> LampPosition = new NetworkVariable<Vector3>();
+    internal readonly NetworkVariable<Vector3> LampAim = new NetworkVariable<Vector3>();
+    internal readonly NetworkVariable<bool> LampLocked = new NetworkVariable<bool>();
+    internal readonly NetworkVariable<float> LampYaw = new NetworkVariable<float>();
     internal bool NightEnded => endingTriggered;
-
-    [ServerRpc(RequireOwnership = false)]
-    internal void ReportReceiverBroadcastServerRpc(bool held, ServerRpcParams rpc = default)
-    {
-        if (Receiver == null || !NetworkManager.ConnectedClients.TryGetValue(rpc.Receive.SenderClientId, out var peer))
-            return;
-        Receiver.ReportBroadcast(peer.PlayerObject != null ? peer.PlayerObject.GetComponent<PlayerController>() : null, held);
-    }
-
-    [ClientRpc]
-    internal void ReceiverKillClientRpc(ClientRpcParams rpc = default)
-    {
-        NetworkManager.LocalClient?.PlayerObject?.GetComponent<OxygenSystem>()?.MarkDeadFromMonster();
-        Receiver?.ShowScare();
-    }
 
     void Start()
     {
+        if (gameObject.scene.name == "Night 6") gameObject.AddComponent<Lamplighter>();
         if (gameObject.scene.name == "Night 4") gameObject.AddComponent<HorizonWalker>();
         if (PAScreecher.SupportsNight(gameObject.scene.name))
             CustomNight.ApplyScreecher(gameObject.AddComponent<PAScreecher>());
-        if (ReceiverMonster.SpawnChance(RadarWearRules.NightNumber(gameObject.scene.name)) > 0f)
-            Receiver = gameObject.AddComponent<ReceiverMonster>();
         CrewStressMonitor.Install();
         if (!IsNetworkSessionActive())
         {
@@ -130,7 +114,6 @@ public partial class NightTimeManager : NetworkBehaviour
     {
         CloseWeather();
         CloseCoinVote();
-        if (Receiver != null) Receiver.enabled = false;
         if (Instance == this) Instance = null;
     }
 

@@ -12,7 +12,7 @@ using Networking;
 // Opt-in development regression against the real campaign scenes and transfer code.
 public sealed class LaterNightTransferTest : MonoBehaviour
 {
-    GameObject originalPrefab;bool repeatStarted;NetworkManager manager;NetworkLevelProgression progression;string role;int checks;string remoteScene;int remoteMonsters;bool remoteDead;bool capturedEight,capturedBlank,capturedNight;float nextReport;int remoteCovers,remoteEight,remoteNight;bool remoteBlocked,remoteHasPlayer;string remoteDiagnostic;
+    GameObject originalPrefab;bool repeatStarted;NetworkManager manager;NetworkLevelProgression progression;string role;int checks;string remoteScene;int remoteMonsters;bool remoteDead;bool capturedEight,capturedBlank,capturedNight;float nextReport;int remoteCovers,remoteEight,remoteNight;bool remoteBlocked,remoteHasPlayer;string remoteDiagnostic; Vector3 remoteLampPosition;
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap(){var args=Environment.GetCommandLineArgs();int at=Array.IndexOf(args,"-laterNightTransferTest");if(at<0)return;var go=new GameObject("Later night transfer audit");DontDestroyOnLoad(go);go.AddComponent<LaterNightTransferTest>().role=args[at+1];}
     IEnumerator Start(){
@@ -27,7 +27,7 @@ public sealed class LaterNightTransferTest : MonoBehaviour
         manager.CustomMessagingManager.RegisterNamedMessageHandler("LaterNightReport",Report);
         manager.CustomMessagingManager.RegisterNamedMessageHandler("LaterNightDone",Done);
         if(role=="host")StartCoroutine(Run());
-        yield return new WaitForSecondsRealtime(220);Fail("Transfer timeout");
+        yield return new WaitForSecondsRealtime(360);Fail("Transfer timeout");
     }
     void Update(){
         if(role=="host"&&Array.IndexOf(Environment.GetCommandLineArgs(),"-transitionScreenshots")>=0){
@@ -36,19 +36,21 @@ public sealed class LaterNightTransferTest : MonoBehaviour
             if(capturedEight&&!capturedBlank&&curtain.VisibleTitle==""&&curtain.FullyBlack){capturedBlank=true;ScreenCapture.CaptureScreenshot("Logs/TransitionPlainBlack.png");}
             if(!capturedNight&&curtain.VisibleTitle=="NIGHT 4"&&curtain.FullyBlack){capturedNight=true;ScreenCapture.CaptureScreenshot("Logs/TransitionNight4.png");}
         }
-        if(role=="client"&&!repeatStarted&&SceneManager.GetActiveScene().name=="MainMenu"&&NightTransition.Instance.CompletedCovers>=6&&!NightTransition.BlocksGameplay){repeatStarted=true;File.WriteAllText("Logs/LaterNightTransfer-client-menu.ready","all five nights, final 8 AM, and covered menu return observed");StartCoroutine(RepeatClient());return;}
+        if(role=="client"&&!repeatStarted&&SceneManager.GetActiveScene().name=="MainMenu"&&NightTransition.Instance.CompletedCovers>=7&&!NightTransition.BlocksGameplay){repeatStarted=true;File.WriteAllText("Logs/LaterNightTransfer-client-menu.ready","all six nights, final 8 AM, and covered menu return observed");StartCoroutine(RepeatClient());return;}
         if(manager==null||!manager.IsListening)return;
         if(manager.IsServer){foreach(var client in manager.ConnectedClientsList)if(client.PlayerObject!=null){var life=client.PlayerObject.GetComponent<NetworkOxygenState>();if(life!=null&&life.IsSpawned)life.IsInBunker.Value=true;}}
         else if(manager.IsConnectedClient&&Time.realtimeSinceStartup>=nextReport){
             nextReport=Time.realtimeSinceStartup+.15f;using(var writer=new FastBufferWriter(1024,Allocator.Temp)){
                 writer.WriteValueSafe(SceneManager.GetActiveScene().name);writer.WriteValueSafe(FindObjectsByType<SandStalker>(FindObjectsSortMode.None).Length);
                 var local=manager.LocalClient?.PlayerObject;writer.WriteValueSafe(local!=null&&local.GetComponent<NetworkOxygenState>().IsDead.Value);writer.WriteValueSafe(local!=null);writer.WriteValueSafe("clock="+(NightTimeManager.Instance!=null&&NightTimeManager.Instance.IsSpawned)+" title="+NightTransition.Instance.VisibleTitle+" scale="+Time.timeScale);writer.WriteValueSafe(NightTransition.Instance.CompletedCovers);writer.WriteValueSafe(NightTransition.Instance.EightAmCards);writer.WriteValueSafe(NightTransition.Instance.NightCards);writer.WriteValueSafe(NightTransition.BlocksGameplay);
+                var lampClock = NightTimeManager.Instance;
+                writer.WriteValueSafe(lampClock != null && lampClock.IsSpawned && FindFirstObjectByType<Lamplighter>() != null ? lampClock.LampPosition.Value : Vector3.zero);
                 manager.CustomMessagingManager.SendNamedMessage("LaterNightReport",NetworkManager.ServerClientId,writer);
             }
         }
     }
-    void Report(ulong sender,FastBufferReader reader){reader.ReadValueSafe(out remoteScene);reader.ReadValueSafe(out remoteMonsters);reader.ReadValueSafe(out remoteDead);reader.ReadValueSafe(out remoteHasPlayer);reader.ReadValueSafe(out remoteDiagnostic);reader.ReadValueSafe(out remoteCovers);reader.ReadValueSafe(out remoteEight);reader.ReadValueSafe(out remoteNight);reader.ReadValueSafe(out remoteBlocked);}
-    void Done(ulong sender,FastBufferReader reader){if(role=="host")return;File.WriteAllText("Logs/LaterNightTransfer-client-PASS.txt","PASS: all five real nights, synchronized black/8 AM/night cards, spectator persistence, final menu return and a fresh-session fade handshake.");Application.Quit();}
+    void Report(ulong sender,FastBufferReader reader){reader.ReadValueSafe(out remoteScene);reader.ReadValueSafe(out remoteMonsters);reader.ReadValueSafe(out remoteDead);reader.ReadValueSafe(out remoteHasPlayer);reader.ReadValueSafe(out remoteDiagnostic);reader.ReadValueSafe(out remoteCovers);reader.ReadValueSafe(out remoteEight);reader.ReadValueSafe(out remoteNight);reader.ReadValueSafe(out remoteBlocked);reader.ReadValueSafe(out remoteLampPosition);}
+    void Done(ulong sender,FastBufferReader reader){if(role=="host")return;File.WriteAllText("Logs/LaterNightTransfer-client-PASS.txt","PASS: all six real nights, synchronized black/8 AM/night cards, spectator persistence, final menu return and a fresh-session fade handshake.");Application.Quit();}
     IEnumerator Run(){
         yield return Wait(()=>manager.ConnectedClientsList.Count==2,"two peers connected",30);
         yield return Wait(()=>remoteHasPlayer,"initial client finishes spawning",10);
@@ -71,25 +73,33 @@ public sealed class LaterNightTransferTest : MonoBehaviour
         yield return Arrive("Night 5",2,true);
         Check(FindFirstObjectByType<RadarSystem>().UsesRemaining==12,"Night 5 host has twelve radar scans");
         Check(FindFirstObjectByType<BlindLungeMonster>()!=null&&FindFirstObjectByType<PAScreecher>()!=null,"Night 5 retains lunge and PA");
-        Check(string.IsNullOrEmpty(FindFirstObjectByType<NightTimeManager>().nextSceneName),"Night 5 completes the campaign");
-        Check(NightTransition.Instance.CompletedCovers==5&&remoteCovers==5,"all five scene loads waited for peer black-screen acknowledgements");
-        Check(NightTransition.Instance.EightAmCards==4&&remoteEight==4,"all four night transfers show 8 AM");
-        Check(NightTransition.Instance.NightCards==5&&remoteNight==5,"all five arrival cards identify their night");
+        clock=FindFirstObjectByType<NightTimeManager>();
+        Check(clock.nextSceneName=="Night 6","Night 5 leads to Night 6");
+        clock.useCustomEndingTime=true;
+        clock.endingSequenceTriggerTime=clock.TotalElapsedTimeNetwork.Value+2;
+        yield return Arrive("Night 6",2,true);
+        clock=FindFirstObjectByType<NightTimeManager>();
+        yield return Wait(()=>FindFirstObjectByType<Lamplighter>()!=null && remoteLampPosition!=Vector3.zero &&
+            Vector3.Distance(clock.LampPosition.Value,remoteLampPosition)<4f,"client receives host Lamplighter position",15);
+        Check(string.IsNullOrEmpty(FindFirstObjectByType<NightTimeManager>().nextSceneName),"Night 6 completes the campaign");
+        Check(NightTransition.Instance.CompletedCovers==6&&remoteCovers==6,"all six scene loads waited for peer black-screen acknowledgements");
+        Check(NightTransition.Instance.EightAmCards==5&&remoteEight==5,"all five night transfers show 8 AM");
+        Check(NightTransition.Instance.NightCards==6&&remoteNight==6,"all six arrival cards identify their night");
         clock=FindFirstObjectByType<NightTimeManager>();clock.useCustomEndingTime=true;clock.endingSequenceTriggerTime=clock.TotalElapsedTimeNetwork.Value+1;
-        yield return Wait(()=>SceneManager.GetActiveScene().name=="MainMenu"&&!NightTransition.BlocksGameplay,"Night 5 completion returns host to menu under black",35);
+        yield return Wait(()=>SceneManager.GetActiveScene().name=="MainMenu"&&!NightTransition.BlocksGameplay,"Night 6 completion returns host to menu under black",35);
         yield return Wait(()=>File.Exists("Logs/LaterNightTransfer-client-menu.ready"),"client returns to menu with final 8 AM card",20);
-        Check(NightTransition.Instance.CompletedCovers==6&&NightTransition.Instance.EightAmCards==5,"six complete black gates and five 8 AM cards");
+        Check(NightTransition.Instance.CompletedCovers==7&&NightTransition.Instance.EightAmCards==6,"seven complete black gates and six 8 AM cards");
         yield return new WaitForSecondsRealtime(1);
         manager=NetworkManager.Singleton;manager.NetworkConfig.PlayerPrefab=originalPrefab;manager.NetworkConfig.ConnectionApproval=false;
         manager.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1",17858,"127.0.0.1");Check(manager.StartHost(),"new party starts after campaign shutdown");
         manager.CustomMessagingManager.RegisterNamedMessageHandler("LaterNightReport",Report);manager.CustomMessagingManager.RegisterNamedMessageHandler("LaterNightDone",Done);
         yield return Wait(()=>manager.ConnectedClientsList.Count==2,"client reconnects for a fresh party",20);
         yield return NightTransition.Instance.CoverForLoad("Night1_MultiplayerTest",false);
-        Check(manager.ConnectedClientsList.Count==2&&NightTransition.Instance.AllPeersCovered,"fresh-session token is accepted by both peers after prior six transitions");
+        Check(manager.ConnectedClientsList.Count==2&&NightTransition.Instance.AllPeersCovered,"fresh-session token is accepted by both peers after prior seven transitions");
         NightTransition.Instance.Cancel();yield return new WaitForSecondsRealtime(.3f);
         using(var writer=new FastBufferWriter(1,Allocator.Temp))manager.CustomMessagingManager.SendNamedMessageToAll("LaterNightDone",writer);
         yield return Wait(()=>File.Exists("Logs/LaterNightTransfer-client-PASS.txt"),"reconnected client finishes regression",5);
-        File.WriteAllText("Logs/LaterNightTransfer-host-PASS.txt","PASS "+checks+" assertions: real Night 1 -> 2 -> 3 -> 4 -> 5 network loading and synchronized fade/title/8 AM cards, remote monster counts, survivor/spectator persistence and twelve radar scans.");
+        File.WriteAllText("Logs/LaterNightTransfer-host-PASS.txt","PASS "+checks+" assertions: real Night 1 -> 2 -> 3 -> 4 -> 5 -> 6 network loading and synchronized fade/title/8 AM cards, remote monster counts, survivor/spectator persistence and twelve radar scans.");
         yield return new WaitForSecondsRealtime(.6f);Application.Quit();
     }
     IEnumerator RepeatClient(){

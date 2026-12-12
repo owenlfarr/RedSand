@@ -119,7 +119,7 @@ public sealed class PowerStationWatcher : NetworkBehaviour
         home.y = transform.position.y;
         if (IsServer)
         {
-            motor.enabled = true;
+            SettleAtPatrolStart();
             Position.Value = transform.position;
             Yaw.Value = transform.eulerAngles.y;
             PickDestination();
@@ -405,7 +405,7 @@ public sealed class PowerStationWatcher : NetworkBehaviour
             home = patrolCenter != null ? patrolCenter.position : transform.position;
             home.y = transform.position.y;
             offlinePhase = Phase.Roaming;
-            motor.enabled = true;
+            SettleAtPatrolStart();
             PickDestination();
             Debug.Log("[Watcher] Direct scene Play: local patrol and encounters enabled.");
         }
@@ -502,6 +502,17 @@ public sealed class PowerStationWatcher : NetworkBehaviour
         sampledLocal = false;
     }
 
+    void SettleAtPatrolStart()
+    {
+        var feet = transform.position;
+        var ground = NightTimeManager.WeatherGround(feet);
+        motor.enabled = false;
+        transform.position = ground + Vector3.up * motor.skinWidth;
+        motor.enabled = true;
+        home.y = ground.y;
+        verticalSpeed = -2f;
+    }
+
     void Roam()
     {
         Vector3 delta = destination - transform.position;
@@ -532,7 +543,8 @@ public sealed class PowerStationWatcher : NetworkBehaviour
             if (!Physics.Raycast(point, Vector3.down, out var hit, 70f, ~0, QueryTriggerInteraction.Ignore) || hit.normal.y < 0.7f) continue;
             if (hit.collider.transform.IsChildOf(transform) || hit.collider.GetComponentInParent<NetworkOxygenState>() != null) continue;
             // Stay on outdoor ground: reject station roofs and bunker floors.
-            if (Mathf.Abs(hit.point.y - home.y) > 4f) continue;
+            Vector3 ground = NightTimeManager.WeatherGround(hit.point);
+            if (Mathf.Abs(hit.point.y - ground.y) > .35f || Mathf.Abs(hit.point.y - home.y) > 4f) continue;
             Vector3 feet = hit.point + Vector3.up * 0.08f;
             if (Physics.CheckCapsule(feet + Vector3.up * 0.4f, feet + Vector3.up * Mathf.Max(0.5f, motor.height - 0.4f), 0.3f, ~0, QueryTriggerInteraction.Ignore)) continue;
             destination = feet;

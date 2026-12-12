@@ -65,7 +65,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         stationCamera.rect = new Rect(0,0,1,1);
         stationCamera.orthographic = false;
         stationCamera.nearClipPlane = .1f;
-        stationCamera.farClipPlane = 6000f;
+        stationCamera.farClipPlane = 120f;
         stationCamera.aspect = (float)feed.width/feed.height;
         stationCamera.cullingMask = ~LayerMask.GetMask("UI");
         stationCamera.useOcclusionCulling = false;
@@ -81,7 +81,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         originalMask = stationCamera.cullingMask;
         stationCamera.clearFlags = CameraClearFlags.SolidColor;
         stationCamera.backgroundColor = new Color(.007f,.012f,.011f);
-        stationCamera.fieldOfView = 64;
+        stationCamera.fieldOfView = 72;
 
         if (nightVisionLight != null)
         {
@@ -129,7 +129,9 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         nextFrame = 0f;
         channel = (index + stations.Length) % stations.Length;
         var lens = stations[channel].lens;
-        stationCamera.transform.SetPositionAndRotation(lens.position, lens.rotation);
+        // Move the capture just beyond the camera housing and aim toward the ground.
+        stationCamera.transform.SetPositionAndRotation(lens.position + lens.forward * .35f,
+            lens.rotation * Quaternion.Euler(7f,0f,0f));
         stationCamera.cullingMask = Failed ? 0 : originalMask;
     }
     void OnDisable()
@@ -200,12 +202,14 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         {
             var lens = stations[channel].lens;
             if (lens == null) return;
-            stationCamera.transform.SetPositionAndRotation(lens.position, lens.rotation);
+            // Move the capture just beyond the camera housing and aim toward the ground.
+        stationCamera.transform.SetPositionAndRotation(lens.position + lens.forward * .35f,
+            lens.rotation * Quaternion.Euler(7f,0f,0f));
             stationCamera.cullingMask = failed ? 0 : originalMask;
             if (!feed.IsCreated()) feed.Create();
             if (nightVisionLight != null)
             {
-                nightVisionLight.transform.SetPositionAndRotation(lens.position, lens.rotation);
+                nightVisionLight.transform.SetPositionAndRotation(stationCamera.transform.position, stationCamera.transform.rotation);
                 nightVisionLight.enabled = Infrared;
             }
             var previousTarget = RenderTexture.active;
