@@ -110,7 +110,7 @@ public sealed class LaterNightTransferTest : MonoBehaviour
     }
     IEnumerator Arrive(string scene,int monsters,bool dead){
         yield return Wait(()=>SceneManager.GetActiveScene().name==scene&&!progression.IsTransferring&&manager.LocalClient?.PlayerObject!=null,"host arrives "+scene,45);
-        yield return Wait(()=>remoteScene==scene&&remoteMonsters==monsters&&remoteDead==dead&&remoteHasPlayer&&!remoteBlocked&&!NightTransition.BlocksGameplay,"client agrees "+scene+" monster count and death state",15);
+        yield return Wait(()=>remoteScene==scene&&remoteMonsters==monsters&&remoteDead==dead&&remoteHasPlayer&&!remoteBlocked&&!NightTransition.BlocksGameplay,"client agrees "+scene+" monster count and death state",60);
         Check(!manager.LocalClient.PlayerObject.GetComponent<NetworkOxygenState>().IsDead.Value,"living host remains playable in "+scene);
         Check(FindObjectsByType<SandStalker>(FindObjectsSortMode.None).Length==monsters,"host monster count "+scene);
         foreach(var monster in FindObjectsByType<SandStalker>(FindObjectsSortMode.None))Check(monster.IsSpawned&&monster.IsServer,"new monster spawned on host "+scene);

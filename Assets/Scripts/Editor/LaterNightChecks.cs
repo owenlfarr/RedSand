@@ -155,7 +155,8 @@ public static class LaterNightChecks
         }
         camera.targetTexture=null;rt.Release();UnityEngine.Object.DestroyImmediate(rt);
     }
-    static void BuildFixture()
+    public static void BuildCampaignTransferFixture() => BuildFixture(true);
+    static void BuildFixture(bool campaign = false)
     {
         var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
         var floor=GameObject.CreatePrimitive(PrimitiveType.Cube);floor.name="Ground";floor.transform.position=Vector3.down*.5f;floor.transform.localScale=new Vector3(1000,1,1000);
@@ -166,6 +167,7 @@ public static class LaterNightChecks
         camera.AddComponent<Light>().type=LightType.Spot;camera.GetComponent<Light>().range=25;camera.GetComponent<Light>().spotAngle=44;
         actor.AddComponent<OxygenSystem>().enabled=false;
         var prefab=PrefabUtility.SaveAsPrefabAsset(actor,"Assets/_Project/Tests/StalkerNetworkPlayer.prefab");UnityEngine.Object.DestroyImmediate(actor);
+        if(campaign) prefab=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/NetworkRealPlayer.prefab");
         var root=new GameObject("NetworkManager");var transport=root.AddComponent<UnityTransport>();var manager=root.AddComponent<NetworkManager>();manager.NetworkConfig.NetworkTransport=transport;manager.NetworkConfig.PlayerPrefab=prefab;manager.NetworkConfig.ConnectionApproval=false;manager.NetworkConfig.EnableSceneManagement=true;manager.NetworkConfig.Prefabs.Add(new NetworkPrefab{Prefab=prefab});
         AddMonster(false,Vector3.zero);AddMonster(true,new Vector3(80,0,0));
         new GameObject("Stalker checks",typeof(NetworkObject),typeof(StalkerNetworkTest));
