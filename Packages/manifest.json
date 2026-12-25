@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "com.coplaydev.unity-mcp": "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#81542a7e86292b5c4c21b1782c5af23b567f45ce",
     "com.bezi.sidekick": "file:C:/Users/rhode/Downloads/com.bezi.sidekick-0.86.4/Packages/com.bezi.sidekick",
     "com.unity.collab-proxy": "2.10.0",
     "com.unity.feature.development": "1.0.2",
