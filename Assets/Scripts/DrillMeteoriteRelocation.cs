@@ -63,7 +63,7 @@ public sealed partial class DrillSystem
 
     public bool RequireMeteoriteDrilling(Vector3 site, float radius)
     {
-        if (!Authority || !MeteorStrike.SupportsScene(gameObject.scene.name) || !EnsurePortableDrill()) return false;
+        if (!Authority || (!MeteorStrike.SupportsScene(gameObject.scene.name) && NightTimeManager.Instance?.Chapter != 7) || !EnsurePortableDrill()) return false;
         if (CurrentRelocation.Stage != DrillRelocationStage.Bunker) return true;
         StopDrilling();
         CommitRelocation(new DrillRelocationSnapshot { Stage = DrillRelocationStage.Depleted, Carrier = ulong.MaxValue,
@@ -221,6 +221,7 @@ public sealed partial class DrillSystem
         if (Online) { if (IsSpawned) RelocateServerRpc(action); }
         else if (localPlayer != null) TryRelocationAction(localPlayer.gameObject, 0, action);
     }
+    string Deposit => NightTimeManager.Instance?.Chapter == 7 ? "SURVEY SITE" : "METEORITE";
     bool UpdateRelocationInteraction()
     {
         var state = CurrentRelocation;
@@ -238,14 +239,14 @@ public sealed partial class DrillSystem
         {
             float distance = Mathf.Max(0, Vector3.ProjectOnPlane(localPlayer.transform.position - state.Site, Vector3.up).magnitude - state.SiteRadius);
             bool nearby = distance <= 5;
-            prompt.text = nearby ? "[E] DEPLOY AT METEORITE  /  [G] DROP DRILL" : "METEORITE " + distance.ToString("0") + " m  /  [G] DROP DRILL";
+            prompt.text = nearby ? "[E] DEPLOY AT " + Deposit + "  /  [G] DROP DRILL" : Deposit + " " + distance.ToString("0") + " m  /  [G] DROP DRILL";
             if (Time.unscaledTime >= nextRequest && (Input.GetKeyDown(KeyCode.G) || (nearby && Input.GetKeyDown(KeyCode.E))))
             { nextRequest = Time.unscaledTime + .25f; RequestRelocation(Input.GetKeyDown(KeyCode.G) ? (byte)2 : (byte)1); }
         }
         else
         {
             bool deployed = state.Stage == DrillRelocationStage.Deployed;
-            prompt.text = deployed ? (PowerUnavailable ? "DRILL / POWER UNAVAILABLE" : Current.Enabled ? "[E] DISABLE DRILL" : "[E] ENABLE METEORITE DRILL") : "[E] CARRY DRILL TO METEORITE";
+            prompt.text = deployed ? (PowerUnavailable ? "DRILL / POWER UNAVAILABLE" : Current.Enabled ? "[E] DISABLE DRILL" : "[E] ENABLE DRILL") : "[E] CARRY DRILL TO " + Deposit;
             if (Input.GetKeyDown(KeyCode.E) && Time.unscaledTime >= nextRequest)
             { nextRequest = Time.unscaledTime + .25f; if (deployed) RequestEnabled(!Current.Enabled); else RequestRelocation(0); }
         }
@@ -261,7 +262,7 @@ public sealed partial class DrillSystem
         if (statusText != null && statusText.transform.parent != null)
             foreach (var label in statusText.transform.parent.GetComponentsInChildren<TMP_Text>())
             {
-                if (label.name.StartsWith("BUNKER /")) label.text = deployed ? "METEORITE / RESOURCE EXTRACTION" : "EXTRACTION / RELOCATION REQUIRED";
+                if (label.name.StartsWith("BUNKER /")) label.text = deployed ? Deposit + " / RESOURCE EXTRACTION" : "EXTRACTION / RELOCATION REQUIRED";
                 if (label.name.StartsWith("[E]")) label.text = deployed ? "[E] AT DRILL TO ENABLE / DISABLE" : "[E] CARRY / DEPLOY     [G] DROP";
             }
         if (deployed) return false;
@@ -270,7 +271,7 @@ public sealed partial class DrillSystem
             statusText.text = state.Stage == DrillRelocationStage.Carried ? "DRILL IN TRANSIT" : "DEPOSIT DEPLETED";
             statusText.color = new Color(1, .35f, .2f);
         }
-        if (materialsText != null) materialsText.text = "RELOCATE DRILL\nTO METEORITE\n" + (state.Stage == DrillRelocationStage.Carried ? "[E] DEPLOY / [G] DROP" : "[E] AT DRILL TO CARRY");
+        if (materialsText != null) materialsText.text = "RELOCATE DRILL\nTO " + Deposit + "\n" + (state.Stage == DrillRelocationStage.Carried ? "[E] DEPLOY / [G] DROP" : "[E] AT DRILL TO CARRY");
         return true;
     }
 }

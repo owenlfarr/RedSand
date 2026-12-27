@@ -64386,7 +64386,7 @@ MonoBehaviour:
   endHour: 8
   useCustomEndingTime: 0
   endingSequenceTriggerTime: 900
-  nextSceneName: 
+  nextSceneName: Night 7
   difficultyIncreasePerHour: 0.02
   CurrentHourNetwork:
     m_InternalValue: 0

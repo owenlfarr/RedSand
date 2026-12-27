@@ -82,13 +82,13 @@ public partial class NightTimeManager
         }
 
         state.Tie = state.Crew > 0 && state.Flip == state.Skip;
-        bool flip = state.Flip > state.Skip || (state.Tie && UnityEngine.Random.Range(0, 2) == 0);
+        bool flip = Story ? state.Flip > state.Crew / 2 && inventory.Plasma > 0 : state.Flip > state.Skip || (state.Tie && UnityEngine.Random.Range(0, 2) == 0);
         state.Stage = flip ? RollCoinOutcome(UnityEngine.Random.Range(0, 100)) : CoinStage.Skipped;
         state.SkullVictim = ulong.MaxValue;
         inventory = stockpile != null ? stockpile.Materials : drill != null ? drill.Current : default;
         inventory.Enabled = false;
         state.Before = inventory.Plasma;
-        inventory.Plasma = state.After = PlasmaAfterCoin(state.Before, state.Stage);
+        inventory.Plasma = state.After = Story && state.Stage == CoinStage.Skull ? 0 : PlasmaAfterCoin(state.Before, state.Stage);
         if (stockpile != null) stockpile.Materials = inventory;
         if (!IsNetworkSessionActive() && NightTransition.IsNightScene(nextSceneName) &&
             Application.CanStreamedLevelBeLoaded(nextSceneName))
@@ -99,7 +99,7 @@ public partial class NightTimeManager
 
         state.Deadline = CoinTime + (flip ? CoinResultSeconds : 1.35);
         SetCoinVote(state);
-        if (state.Stage == CoinStage.Skull)
+        if (!Story && state.Stage == CoinStage.Skull)
         {
             double landing = state.Deadline - CoinResultSeconds + CoinSpinSeconds;
             while (CoinTime < landing) yield return null;
@@ -107,7 +107,7 @@ public partial class NightTimeManager
             SetCoinVote(state);
         }
         while (CoinTime < state.Deadline) yield return null;
-        if (state.Stage == CoinStage.Skull && !CanOfferCoinVote())
+        if (!Story && state.Stage == CoinStage.Skull && !CanOfferCoinVote())
         {
             if (!IsNetworkSessionActive())
             {

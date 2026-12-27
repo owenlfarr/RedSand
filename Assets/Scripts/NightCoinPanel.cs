@@ -120,11 +120,11 @@ internal sealed class NightCoinPanel : IDisposable
         title.text = voting ? "Flip the coin?" : landed ? (skullWon ? "Skull" : astronautWon ? "Astronaut!" : "Planet!") :
             spinning ? "Coin in the air" : "Coin skipped";
         subtitle.text = voting ? (voted ? "Vote locked. Waiting for the crew." : "Vote on the crew's shared plasma.") :
-            state.Tie ? (spinning ? "Tie resolved at random. The coin flips." : "Tie resolved at random. The crew skips.") :
+            state.Tie && NightTimeManager.Instance?.Story == true ? "Tie. Wager skipped." : state.Tie ? (spinning ? "Tie resolved at random. The coin flips." : "Tie resolved at random. The crew skips.") :
             spinning ? "The crew voted to flip." : "Moving on with the current stockpile.";
         balance.text = landed ? $"PLASMA   {state.Before}  →  {state.After}" : $"CREW PLASMA   {state.Before}";
         tally.text = voting ? $"FLIP {state.Flip}    SKIP {state.Skip}    ·    {Math.Ceiling(remaining):0}s LEFT" :
-            landed ? (skullWon ? SkullMessage(state.SkullVictim) :
+            landed ? (skullWon ? (NightTimeManager.Instance?.Story == true ? "STAKE LOST" : SkullMessage(state.SkullVictim)) :
                 astronautWon ? "SHARED PLASMA DOUBLED" : "SHARED PLASMA HALVED") : "";
         Cursor.visible = voting;
 

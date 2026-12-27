@@ -74,7 +74,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         capture = new RenderTexture(feed.width, feed.height, 24, RenderTextureFormat.ARGB32)
             { name = "Exterior station frame" };
         stationCamera.targetTexture = capture;
-        var infraredShader = Resources.Load<Shader>("SecurityInfrared");
+        var infraredShader = SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Null ? null : Resources.Load<Shader>("SecurityInfrared");
         if (infraredShader != null && infraredShader.isSupported) infraredMaterial = new Material(infraredShader);
         BuildDisplay();
         BuildAudioTerminal();
@@ -331,9 +331,10 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.LeftBracket)) speakerChannel = (speakerChannel + stations.Length - 1) % stations.Length;
         if (Input.GetKeyDown(KeyCode.RightBracket)) speakerChannel = (speakerChannel + 1) % stations.Length;
         bool ready = Time.unscaledTime >= speakerReadyAt;
-        bool funded = Drill != null && Drill.Current.Gold > 0;
+        bool free=clock && clock.FreePulse(speakerChannel);
+        bool funded = free || Drill != null && Drill.Current.Gold > 0;
         if (ready && funded && Input.GetKeyDown(KeyCode.G)) clock?.RequestSpeaker(speakerChannel, player);
-        string status = !ready ? "COOLDOWN" : funded ? "[G] PLAY FOR 1 GOLD" : "NEEDS 1 GOLD";
+        string status = !ready ? "COOLDOWN" : free ? "[G] SURVEY PULSE" : funded ? "[G] PLAY FOR 1 GOLD" : "NEEDS 1 GOLD";
         hint += $"\nSPEAKER {speakerChannel + 1:00} / {stations[speakerChannel].sector}    [ / ] SELECT    {status}";
     }
 

@@ -35,5 +35,14 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Night 6.unity
     guid: a8cd6fb3474143a9810a60dc98b29174
+  - enabled: 1
+    path: Assets/Scenes/Night 7.unity
+    guid: e52601ecff1f4abe9953b7778924b09c
+  - enabled: 1
+    path: Assets/Scenes/Night 8.unity
+    guid: a126842d36704b8094a41340103d5c5f
+  - enabled: 1
+    path: Assets/Scenes/Night 9.unity
+    guid: 5667b02aeee44ae1a7df744792291678
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0

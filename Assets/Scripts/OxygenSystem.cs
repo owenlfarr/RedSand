@@ -279,6 +279,7 @@ public class OxygenSystem : NetworkBehaviour
         }
 
         if (DevPlay.HasInfiniteOxygen(this)) { oxygenState.CurrentOxygen.Value = maxOxygen; hasPlayedWarning = false; return; }
+        if (NightTimeManager.Instance?.InEpilogue == true) { oxygenState.CurrentOxygen.Value = maxOxygen; return; }
         bool shouldRecharge = oxygenState.IsInBunker.Value && (PowerSystem.Instance == null || !PowerSystem.Instance.IsPowerOut);
 
         if (shouldRecharge)
@@ -296,7 +297,7 @@ public class OxygenSystem : NetworkBehaviour
 
     void UpdateOxygenLocal()
     {
-        if (DevPlay.InfiniteOxygen) { currentOxygen = maxOxygen; hasPlayedWarning = false; return; }
+        if (NightTimeManager.Instance?.InEpilogue == true || DevPlay.InfiniteOxygen) { currentOxygen = maxOxygen; hasPlayedWarning = false; return; }
         bool shouldRecharge = isInBunker && (PowerSystem.Instance == null || !PowerSystem.Instance.IsPowerOut);
 
         if (shouldRecharge)

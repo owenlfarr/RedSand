@@ -80,7 +80,12 @@ namespace Networking
             pendingDestination = null;
             sourceScene = SceneManager.GetActiveScene().name;
             if (completedNight)
+            {
+                if (NightTimeManager.Instance?.Story == true)
+                    foreach (var peer in manager.ConnectedClientsList)
+                        if (peer.PlayerObject != null) survivors.Add(peer.ClientId);
                 NightTimeManager.Instance?.GrantNightStartsTo(new List<ulong>(survivors).ToArray());
+            }
             destination = sceneName;
             hasRoster = true;
             transferring = true;

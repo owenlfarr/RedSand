@@ -7,7 +7,9 @@ using UnityEditor.Build.Reporting;
 public static class DevMultiplayerChecks
 {
     [MenuItem("Tools/Red Sand/Build multiplayer dev regression")]
-    public static void Build()
+    public static void Build() => BuildAt("Logs/DevMultiplayer/Build/RedSand.exe");
+    public static void BuildSurvey() => BuildAt("Logs/SurveyBuild/RedSand.exe");
+    static void BuildAt(string path)
     {
         Directory.CreateDirectory("Logs/DevMultiplayer");
         try
@@ -16,7 +18,7 @@ public static class DevMultiplayerChecks
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
                 scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray(),
                 target = BuildTarget.StandaloneWindows64, options = BuildOptions.Development,
-                locationPathName = "Logs/DevMultiplayer/Build/RedSand.exe" });
+                locationPathName = path });
             if (report.summary.result != BuildResult.Succeeded || report.summary.totalErrors != 0)
                 throw new Exception(report.summary.result + " errors=" + report.summary.totalErrors);
             File.WriteAllText("Logs/DevMultiplayer/build.txt", "PASS: production scenes and development fixture built.");

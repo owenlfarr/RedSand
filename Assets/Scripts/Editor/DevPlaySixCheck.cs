@@ -32,14 +32,18 @@ public static class DevPlaySixCheck
                 if(!menu)return;
                 var buttons=menu.GetComponentsInChildren<Button>(true);
                 buttons.Single(b=>b.name=="").onClick.Invoke();
+                for(int n=1;n<=9;n++)
+                    if (!buttons.Single(b=>b.name=="NIGHT "+n).gameObject.activeInHierarchy)
+                        throw new Exception("Missing Dev Play choice "+n);
                 var six=buttons.Single(b=>b.name=="NIGHT 6");
                 if(!six.gameObject.activeInHierarchy)throw new Exception("Dropdown closed");
                 SessionState.SetInt(Stage,2);six.onClick.Invoke();
             }
             else if(SceneManager.GetActiveScene().name=="Night 6" && DevPlay.Active &&
-                UnityEngine.Object.FindFirstObjectByType<Lamplighter>() && GameObject.Find("Developer tools")==null &&
+                NightTimeManager.Instance && NightTimeManager.Instance.nextSceneName=="Night 7" &&
+                UnityEngine.Object.FindFirstObjectByType<SolarFlareSystem>() && GameObject.Find("Developer tools")==null &&
                 UnityEngine.Object.FindFirstObjectByType<PlayerController>())
-            {SessionState.SetInt(Stage,0);Debug.Log("PASS Dev Play dropdown to Night 6 player and Lamplighter");EditorApplication.Exit(0);}
+            {SessionState.SetInt(Stage,0);Debug.Log("PASS nine Dev Play choices and Night 6 player with solar array");EditorApplication.Exit(0);}
         }
         catch(Exception e){SessionState.SetInt(Stage,0);Debug.LogException(e);EditorApplication.Exit(1);}
     }

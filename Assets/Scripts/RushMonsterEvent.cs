@@ -203,6 +203,7 @@ public class RushMonsterEvent : NetworkBehaviour
 
     void UpdateServerEventLoop()
     {
+        if (NightTimeManager.Instance?.Story == true) return;
         if (isEventActive)
         {
             return;
@@ -215,8 +216,17 @@ public class RushMonsterEvent : NetworkBehaviour
         }
     }
 
+    internal bool StoryPass()
+    {
+        if (IsEventActive() || PowerSystem.Instance == null || PowerSystem.Instance.IsPowerOut) return false;
+        bool online = IsNetworkSessionActive();
+        if (online ? !IsServer || !AnyPlayerInBunkerServer() : !IsLocalPlayerInBunker()) return false;
+        StartCoroutine(online ? ExecuteRushEventServer() : ExecuteRushEventOffline());
+        return true;
+    }
     void UpdateOfflineEventLoop()
     {
+        if (NightTimeManager.Instance?.Story == true) return;
         if (isEventActive) return;
 
         CheckPlayerInBunkerOffline();

@@ -16,8 +16,9 @@ using UnityEngine.SceneManagement;
 public sealed class DevMultiplayerTest : MonoBehaviour
 {
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    bool StoryTest => Array.IndexOf(Environment.GetCommandLineArgs(),"-storySweep")>=0;
     string role; NetworkManager manager; RelayPartyManager party; DevPlay dev;
-    bool configured, finished; float nextReport; int checks;
+    bool configured, finished, finishedFilm; float nextReport; int checks;
     readonly Dictionary<ulong, string> reports = new Dictionary<ulong, string>();
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Install()
@@ -40,11 +41,16 @@ public sealed class DevMultiplayerTest : MonoBehaviour
         Check(role == "host" ? manager.StartHost() : manager.StartClient(), "transport starts");
         manager.CustomMessagingManager.RegisterNamedMessageHandler("DevTestReport", Report);
         manager.CustomMessagingManager.RegisterNamedMessageHandler("DevTestDone", Done);
-        if (role == "host") StartCoroutine(RunHost());
-        yield return new WaitForSecondsRealtime(300); if (!finished) Fail("watchdog expired");
+        if (role == "host") StartCoroutine(StoryTest?StorySweep():RunHost());
+        yield return new WaitForSecondsRealtime(StoryTest?900:300); if (!finished) Fail("watchdog expired");
     }
     void Update()
     {
+        // A normal ending shuts down NGO before loading the local menu.
+        if (finishedFilm && !finished && SceneManager.GetActiveScene().name=="MainMenu")
+        {
+            Debug.Log("[DevTest] PASS remote return");finished=true;Application.Quit();return;
+        }
         if (manager == null || !manager.IsConnectedClient || finished) return;
         var obj = manager.LocalClient?.PlayerObject;
         if (!configured && role == "client1" && obj != null && DevPlay.Active && !NightTransition.BlocksGameplay)
@@ -57,16 +63,80 @@ public sealed class DevMultiplayerTest : MonoBehaviour
             Call(dev, "Weather", NightWeather.StaticStorm);
             Check(weather.Equals(NightTimeManager.Instance.Weather), "client weather action denied");
         }
+        if (role!="host" && NightTimeManager.Instance is { InEpilogue:true } clock && clock.Record.phase==NightTimeManager.Broadcast) finishedFilm=true;
         if (role == "host" || Time.realtimeSinceStartup < nextReport) return;
         nextReport = Time.realtimeSinceStartup + .25f;
         bool ready = obj != null && obj.GetComponent<PlayerController>()?.PresentationReady == true && !NightTransition.BlocksGameplay;
         string report = (ready ? SceneManager.GetActiveScene().name : SceneManager.GetActiveScene().name == "MainMenu" ? "MainMenu" : "loading") + "|" + DevPlay.Active;
-        if (ready) report += "|" + DevPlay.HiddenFromMonsters(obj) + "|" + DevPlay.IsInvincible(obj) + "|" + (int)NightTimeManager.Instance.Weather.Kind;
+        if (StoryTest && ready) report+="|"+obj.IsOwner+"|"+NightTimeManager.Instance.Record.seed+"|"+NightTimeManager.Instance.Record.phase;
+        else if (ready) report += "|" + DevPlay.HiddenFromMonsters(obj) + "|" + DevPlay.IsInvincible(obj) + "|" + (int)NightTimeManager.Instance.Weather.Kind;
         using (var w = new FastBufferWriter(256, Allocator.Temp)) { w.WriteValueSafe(report); manager.CustomMessagingManager.SendNamedMessage("DevTestReport", NetworkManager.ServerClientId, w); }
     }
     void Report(ulong sender, FastBufferReader reader) { reader.ReadValueSafe(out string report); reports[sender] = report; }
     bool Ready(string scene) => SceneManager.GetActiveScene().name == scene && !NightTransition.BlocksGameplay && manager.ConnectedClientsList.Count == 3 &&
         manager.ConnectedClientsList.All(c => c.PlayerObject != null) && reports.Count == 2 && reports.Values.All(r => r.StartsWith(scene + "|True"));
+    IEnumerator StorySweep()
+    {
+        yield return Wait(()=>manager.ConnectedClientsList.Count==3 && reports.Count==2,"story crew",60);
+        var args=Environment.GetCommandLineArgs();
+        int first=int.Parse(args[Array.IndexOf(args,"-storySweep")+1]);
+        string Scene(int n)=>n==1?"Night1_MultiplayerTest":"Night "+n;
+        Call(dev,"LaunchNetworkTest",Scene(first));
+        int seed=0;
+        for(int n=first;n<=9;n++)
+        {
+            yield return Wait(()=>Ready(Scene(n)) && NightTimeManager.Instance!=null && NightTimeManager.Instance.Record.seed!=0,"arrival "+n,125);
+            var c=NightTimeManager.Instance;
+            if(seed==0)seed=c.Record.seed;
+            Check(c.secondsPerHour==60 && c.Story && c.Record.seed==seed && c.Chapter==n,"chapter and seed "+n);
+            yield return Wait(()=>reports.Values.All(r=>r.EndsWith("|True|"+seed+"|0")),"remote owner and seed "+n,15);
+            Check(manager.ConnectedClientsList.All(p=>p.PlayerObject.IsSpawned && p.ClientId==p.PlayerObject.OwnerClientId),"ownership "+n);
+            yield return new WaitForSecondsRealtime(1);
+            if(n==3 || n==7)Check(FindFirstObjectByType<DrillSystem>()!=null,"drill present "+n);
+            if(n==6)c.Choose(false);
+            if(n==7)
+            {
+                Check(c.HasLight,"roof light carried");
+                c.Choose(true);
+                yield return Wait(()=>c.HasTrench && FindFirstObjectByType<DrillSystem>().RelocationBlocksDrilling,"survey relocation",6);
+            }
+            if(n==8)Check(c.HasLight && c.HasTrench,"survey choices carried");
+            if(n==3)manager.ConnectedClientsList.Last().PlayerObject.GetComponent<NetworkOxygenState>().IsDead.Value=true;
+            if(n==4)Check(manager.ConnectedClientsList.All(v=>!v.PlayerObject.GetComponent<NetworkOxygenState>().IsDead.Value),"spectators return after dawn");
+            if(n<9)
+            {
+                Check(c.nextSceneName==Scene(n+1),"next destination "+n);
+                c.useCustomEndingTime=true;c.endingSequenceTriggerTime=c.ShiftSeconds+.5f;
+            }
+        }
+        var clock=NightTimeManager.Instance;
+        // Exercise the real 08:00 boundary including AdvanceHour and EndNight.
+        typeof(NightTimeManager).GetField("hourTimer", Private).SetValue(clock,600f);
+        typeof(NightTimeManager).GetField("totalElapsedTime", Private).SetValue(clock,600f);
+        yield return Wait(()=>reports.Values.All(r=>r.EndsWith("|"+seed+"|1")),"walk synchronized",25);
+        Check(!FindFirstObjectByType<ZombieAI>() && !FindFirstObjectByType<SandStalker>(),"silent surface");
+        var player=clock.CurrentPlayer;
+        var presentation=clock.GetComponent<StoryPresentation>();
+        clock.WalkAction(4);
+        Check(clock.Record.phase==1,"early remote radio blocked");
+        presentation.Cross(clock.Record.lid+Vector3.up*1.6f);
+        yield return new WaitForSecondsRealtime(.5f);clock.WalkAction(1);
+        yield return Wait(()=>player.transform.position.y< -90,"lid enters lower shell",8);
+        yield return new WaitForSecondsRealtime(1);
+        Check(player.transform.position.y> -114 && player.transform.position.y< -90,"floor before corner");
+        presentation.Cross(StoryWorld.Wall+new Vector3(1,-1,7));
+        yield return Wait(()=>reports.Values.All(r=>r.EndsWith("|"+seed+"|2")),"discovery synchronized",20);
+        presentation.Cross(StoryWorld.Exit);
+        clock.WalkAction(2);
+        yield return Wait(()=>player.transform.position.y> -90,"hatch returns to surface",8);
+        presentation.Cross(clock.radio.position+Vector3.right*3);
+        clock.WalkAction(4);
+        yield return Wait(()=>reports.Values.All(r=>r.EndsWith("|"+seed+"|3")),"film synchronized",15);
+        yield return Wait(()=>SceneManager.GetActiveScene().name=="MainMenu","film returns to menu",140);
+        finished=true;
+        File.WriteAllText("Logs/DevMultiplayer/Story-PASS.txt","PASS "+checks+" host + two clients, chapter "+first+" to broadcast.");
+        yield return new WaitForSecondsRealtime(2);Application.Quit();
+    }
     IEnumerator RunHost()
     {
         yield return Wait(() => manager.ConnectedClientsList.Count == 3 && reports.Count == 2, "three peers join lobby", 60);

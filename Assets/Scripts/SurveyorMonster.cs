@@ -192,6 +192,11 @@ public class SurveyorMonster : NetworkBehaviour
     void Update()
     {
         if (NightTransition.BlocksGameplay) return;
+        if (NightTimeManager.Instance?.PauseSurveyor == true)
+        {
+            timeSinceLastRadarCheck=0;
+            return;
+        }
         if (playerTransform == null)
         {
             RefreshLocalPlayerReference();

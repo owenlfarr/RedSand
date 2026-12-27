@@ -50,7 +50,7 @@ public sealed class Lamplighter : MonoBehaviour
         station = powerbox.transform.position;
         var zone=GameObject.FindGameObjectWithTag("Bunker");
         if(zone) bunker=zone.GetComponent<Collider>();
-        // Night 6's station roof is a rotated cube. Its local Y/Z axes span the floor.
+        // The station roof is a rotated cube. Its local Y/Z axes span the floor.
         foreach (var box in FindObjectsByType<BoxCollider>(FindObjectsSortMode.None))
             if (box.name == "Cube (14)" && Vector3.Distance(box.transform.position, station) < 8f)
                 roof = box.transform;
@@ -165,6 +165,7 @@ public sealed class Lamplighter : MonoBehaviour
     void Update()
     {
         if (!body || (Online && !clock.IsSpawned)) return;
+        if (clock.InEpilogue) { victim=null; body.SetActive(false); return; }
         if (clock.NightEnded || NightTransition.BlocksGameplay) { victim=null; return; }
         if (!Online || clock.IsServer)
         {
