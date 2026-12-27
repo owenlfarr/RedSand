@@ -530,7 +530,7 @@ public class ZombieAI : NetworkBehaviour
                     {
                         isChasing = true;
                         isStalking = false;
-                        Debug.Log($"<color=red>[{gameObject.name}]</color> PLAYER IN SIGHT - CHASING! Distance: {distanceToPlayer:F1}m, Angle: {angleToPlayer:F1}°");
+                        Debug.Log($"<color=red>[{gameObject.name}]</color> PLAYER IN SIGHT - CHASING! Distance: {distanceToPlayer:F1}m, Angle: {angleToPlayer:F1}Â°");
                     }
 
                     return;
@@ -944,6 +944,7 @@ public class ZombieAI : NetworkBehaviour
         PlayerController hitPlayerController = hit.gameObject.GetComponentInParent<PlayerController>();
         if (hitPlayerController != null)
         {
+            if (DevPlay.IsInvincible(hitPlayerController)) return;
             if (IsPlayerDead(hitPlayerController.transform))
             {
                 ClearKilledOrDeadPlayerTarget();
@@ -1146,7 +1147,7 @@ public class ZombieAI : NetworkBehaviour
         }
 
         OxygenSystem oxygen = candidate.GetComponent<OxygenSystem>();
-        return oxygen != null && oxygen.IsDead();
+        return DevPlay.HiddenFromMonsters(candidate) || (oxygen != null && oxygen.IsDead());
     }
 
     private void MarkPlayerKilled(Transform killedPlayer)

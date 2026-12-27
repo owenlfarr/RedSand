@@ -20,6 +20,7 @@ public sealed class LocalJumpscarePresentation : MonoBehaviour
 
     public static LocalJumpscarePresentation Show(Texture2D texture, AudioClip clip, float duration, string message = "", Sprite sprite = null, Transform model = null, bool apparition = false)
     {
+        if (DevPlay.Invincible) return null;
         GameObject local = null;
         var manager = NetworkManager.Singleton;
         if (manager != null && manager.IsListening)

@@ -352,7 +352,7 @@ public class SolarFlareSystem : NetworkBehaviour
 
     internal void TriggerDevFlare()
     {
-        if (DevPlay.Active && !IsNetworkSessionActive() && !IsFlareActive) TriggerSolarFlare();
+        if (DevPlay.WorldToolsAllowed && !IsFlareActive) TriggerSolarFlare();
     }
 
     void TriggerSolarFlare()

@@ -137,7 +137,7 @@ public partial class NightTimeManager
         foreach (var client in NetworkManager.ConnectedClientsList)
             if (client.PlayerObject != null &&
                 client.PlayerObject.TryGetComponent<NetworkOxygenState>(out var life) &&
-                life.IsSpawned && !life.IsDead.Value)
+                life.IsSpawned && !life.IsDead.Value && !DevPlay.IsInvincible(life))
                 livingCrew.Add(life);
 
         if (livingCrew.Count == 0) return ulong.MaxValue;

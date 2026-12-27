@@ -142,7 +142,7 @@ public sealed class Lamplighter : MonoBehaviour
     bool Sheltered(PlayerController p)
     {
         var oxygen=p.GetComponent<OxygenSystem>();
-        if (!oxygen || oxygen.IsDead() || oxygen.IsInsideBunkerZone()) return true;
+        if (DevPlay.HiddenFromMonsters(p) || !oxygen || oxygen.IsDead() || oxygen.IsInsideBunkerZone()) return true;
         if (!roof) return false;
         var at=roof.InverseTransformPoint(p.transform.position);
         float below=roof.position.y-p.transform.position.y;

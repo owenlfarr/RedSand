@@ -148,7 +148,7 @@ public sealed class SandStalker : NetworkBehaviour
 
     bool Living(PlayerController player)
     {
-        if (player == null) return false;
+        if (player == null || DevPlay.HiddenFromMonsters(player)) return false;
         if (Online) {
             var life = player.GetComponent<NetworkOxygenState>();
             return player.IsSpawned && life != null && life.IsSpawned && !life.IsDead.Value && !life.IsInBunker.Value &&
@@ -409,7 +409,7 @@ public sealed class SandStalker : NetworkBehaviour
     void Snap(Vector3 point) { bool active = motor.enabled; motor.enabled = false; transform.position = point; motor.enabled = active; }
     void Kill(PlayerController player)
     {
-        if (!Living(player)) return;
+        if (!Living(player) || DevPlay.IsInvincible(player)) return;
         if (Online) {
             var life = player.GetComponent<NetworkOxygenState>(); life.UseBlackDeathIntro.Value = false; life.IsDead.Value = true;
             KillClientRpc(new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { player.OwnerClientId } } });

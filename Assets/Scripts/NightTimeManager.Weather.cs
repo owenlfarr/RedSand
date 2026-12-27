@@ -117,7 +117,7 @@ public partial class NightTimeManager
 
     internal void SetDevWeather(WeatherSnapshot value)
     {
-        if (!DevPlay.Active || IsNetworkSessionActive()) return;
+        if (!DevPlay.WorldToolsAllowed || (IsNetworkSessionActive() && !IsSpawned)) return;
         weatherFlingTargets.Clear();
         dustHitPower = false;
         SetWeather(value);

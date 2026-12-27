@@ -147,8 +147,8 @@ public sealed class HorizonWalker : MonoBehaviour
     }
     public static bool ReplayForDev()
     {
-        if(!DevPlay.Active || active==null || active.Online)return false;
-        active.Begin();return active.offlineBegins>=0;
+        if(!DevPlay.WorldToolsAllowed || active==null || (active.Online && !active.clock.IsSpawned))return false;
+        active.Begin();return active.Begins>=0;
     }
     public static float RequiredViewDistance(Vector3 view)
     {

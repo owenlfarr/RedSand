@@ -278,6 +278,7 @@ public class OxygenSystem : NetworkBehaviour
             return;
         }
 
+        if (DevPlay.HasInfiniteOxygen(this)) { oxygenState.CurrentOxygen.Value = maxOxygen; hasPlayedWarning = false; return; }
         bool shouldRecharge = oxygenState.IsInBunker.Value && (PowerSystem.Instance == null || !PowerSystem.Instance.IsPowerOut);
 
         if (shouldRecharge)
@@ -381,7 +382,7 @@ public class OxygenSystem : NetworkBehaviour
 
     void Die()
     {
-        if (!IsServer || oxygenState == null || oxygenState.IsDead.Value)
+        if (DevPlay.IsInvincible(this) || !IsServer || oxygenState == null || oxygenState.IsDead.Value)
         {
             return;
         }
@@ -402,6 +403,7 @@ public class OxygenSystem : NetworkBehaviour
 
     void DieLocal()
     {
+        if (DevPlay.IsInvincible(this)) return;
         if (isDead) return;
 
         isDead = true;
@@ -513,6 +515,7 @@ public class OxygenSystem : NetworkBehaviour
 
     internal void ApplyDeathWithoutOxygenIntro()
     {
+        if (DevPlay.IsInvincible(this)) return;
         if (IsNetworkSessionActive())
         {
             if (IsServer && oxygenState != null)

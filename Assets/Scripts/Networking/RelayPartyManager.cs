@@ -28,9 +28,9 @@ namespace Networking
         [SerializeField, Range(0, 6), Tooltip("Editor-only starting night. Set to 0 to use the normal lobby choice.")]
         private int editorPlaytestStartingNight;
         private bool IsEditorPlaytest => Application.isEditor && editorPlaytestStartingNight > 0;
-        public string SelectedStartingScene => IsEditorPlaytest
+        public string SelectedStartingScene => DevPlay.NetworkStartingScene ?? (IsEditorPlaytest
             ? (editorPlaytestStartingNight == 1 ? "Night1_MultiplayerTest" : $"Night {editorPlaytestStartingNight}")
-            : NightStartUnlock.StartingScene;
+            : NightStartUnlock.StartingScene);
         [SerializeField] private int maxConnections = 4;
         [SerializeField] private string relayConnectionType = "dtls";
 

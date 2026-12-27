@@ -7,28 +7,33 @@ using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// Explicitly opt-in, offline test sessions. No RPCs or saved cheat preferences.
-public sealed class DevPlay : MonoBehaviour
+// Explicitly opt-in test sessions; multiplayer sessions are enabled by the host.
+public sealed partial class DevPlay : MonoBehaviour
 {
     static DevPlay instance;
     public static bool Active { get; private set; }
     public static bool MenuOpen => Active && instance != null && instance.panel != null && instance.panel.activeSelf;
     public static bool InfiniteOxygen => Active && instance != null && instance.infiniteOxygen;
+    public static bool MonstersIgnorePlayer => HiddenFromMonsters(LocalPlayer);
+    public static bool Invincible => IsInvincible(LocalPlayer);
+    static bool SoloDev => Active && instance != null && (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening);
     readonly List<string> nights = new List<string>();
     GameObject ui, panel, choices, playerPrefab;
     PlayerController player;
-    TMP_Text selection, status, oxygenLabel, speedLabel;
+    TMP_Text selection, status, oxygenLabel, speedLabel, ignoreLabel, invincibleLabel;
     TMP_FontAsset font;
     string selectedScene;
     bool launching;
-    bool infiniteOxygen, fast;
+    bool infiniteOxygen, ignoreMonsters, invincible;
+    int speedIndex=1;
+    static readonly float[] Speeds={1f,3f,6f,10f};
     float walk, sprint;
     Vector3 spawn;
     Quaternion facing;
     static readonly Color Red = new Color(.8f,.22f,.1f), Ink = new Color(.95f,.92f,.84f);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { instance = null; Active = false; }
+    static void ResetStatics() { instance = null; Active = false; NetworkStartingScene = null; }
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Install()
     {
@@ -38,13 +43,15 @@ public sealed class DevPlay : MonoBehaviour
         SceneManager.sceneLoaded += instance.Loaded;
         instance.Loaded(SceneManager.GetActiveScene(), LoadSceneMode.Single);
     }
-    void OnDestroy() { SceneManager.sceneLoaded -= Loaded; if(instance == this) { instance = null; Active = false; } }
+    void OnDestroy() { UnregisterNetworkTest(); SceneManager.sceneLoaded -= Loaded; if(instance == this) { instance = null; Active = false; NetworkStartingScene = null; } }
     void Loaded(Scene scene, LoadSceneMode mode)
     {
         if(mode != LoadSceneMode.Single) return;
         if(ui != null) Destroy(ui);
+        ui = null; player = null;
         panel = null;
-        if(scene.name == "MainMenu") { launching=false; Active = false; infiniteOxygen = fast = false; BuildLauncher(); return; }
+        if(scene.name == "MainMenu") { EndNetworkTest(); launching=false; Active = false; infiniteOxygen = ignoreMonsters = invincible = false; speedIndex=1; BuildLauncher(); return; }
+        if(NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening) return;
         if(!Active) return;
         if(!NightTransition.IsNightScene(scene.name)) { Active = false; return; }
         foreach(var old in FindObjectsByType<PlayerController>(FindObjectsSortMode.None)) old.gameObject.SetActive(false);
@@ -63,6 +70,7 @@ public sealed class DevPlay : MonoBehaviour
     }
     void Update()
     {
+        UpdateNetworkTest();
         if(!Active) return;
         if(Input.GetKeyDown(KeyCode.Escape) && panel != null) SetOpen(!panel.activeSelf);
     }
@@ -111,7 +119,7 @@ public sealed class DevPlay : MonoBehaviour
         if(!nights.Contains(selectedScene)) selectedScene=nights.Count>0?nights[0]:null;
         var launcher=Box(ui.transform,"Dev launch",Vector2.zero,new Vector2(470,112),new Color(.015f,.02f,.018f,.97f));
         launcher.anchorMin=launcher.anchorMax=launcher.pivot=Vector2.zero;launcher.anchoredPosition=new Vector2(70,24);
-        Label(launcher,"DEVELOPER  //  SOLO TEST",new Vector2(0,32),new Vector2(438,24),14);
+        Label(launcher,"DEVELOPER  //  SOLO OR HOSTED PARTY",new Vector2(0,32),new Vector2(438,24),14);
         selection=Button(launcher,"",new Vector2(-105,-12),new Vector2(220,44),()=>choices.SetActive(!choices.activeSelf));
         Button(launcher,"DEV PLAY",new Vector2(125,-12),new Vector2(210,44),()=>Launch(selectedScene));
         status=Label(launcher,"",new Vector2(0,-76),new Vector2(470,36),14);
@@ -134,10 +142,11 @@ public sealed class DevPlay : MonoBehaviour
         if(launching || string.IsNullOrEmpty(scene)) return;
         var net=NetworkManager.Singleton;
         if(net==null || net.NetworkConfig.PlayerPrefab==null) {status.text="Player rig is not ready yet.";return;}
-        if(net.IsListening || net.ShutdownInProgress) {status.text="Leave the lobby before starting a solo test.";return;}
+        if(net.ShutdownInProgress) {status.text="Wait for the previous session to close.";return;}
+        if(net.IsListening) { LaunchNetworkTest(scene); return; }
         if(nights.Count==0)return;
         playerPrefab=net.NetworkConfig.PlayerPrefab;
-        Active=true;infiniteOxygen=fast=false;
+        Active=true;infiniteOxygen=true;ignoreMonsters=invincible=false;speedIndex=1;
         launching=true;
         Debug.Log("[Dev Play] Loading "+scene);
         SceneManager.LoadScene(scene,LoadSceneMode.Single);
@@ -148,35 +157,39 @@ public sealed class DevPlay : MonoBehaviour
         Label(ui.transform,DisplayNight(SceneManager.GetActiveScene().name)+"  //  ESC: TOOLS",new Vector2(0,-500),new Vector2(480,30),16);
         panel=Box(ui.transform,"Developer tools",Vector2.zero,new Vector2(880,840),new Color(.012f,.018f,.016f,.98f)).gameObject;
         Label(panel.transform,"DEVELOPER TOOLS",new Vector2(0,325),new Vector2(800,55),34);
-        Label(panel.transform,"SOLO TEST  /  WORLD CONTINUES RUNNING",new Vector2(0,278),new Vector2(800,28),15);
+        Label(panel.transform,Online ? "PARTY TEST / PERSONAL TOGGLES / HOST CONTROLS WORLD" : "SOLO TEST / WORLD CONTINUES RUNNING",new Vector2(0,278),new Vector2(800,28),15);
         Box(panel.transform,"Red rule",new Vector2(0,250),new Vector2(800,2),Red);
         oxygenLabel=Button(panel.transform,"",new Vector2(-205,197),new Vector2(390,48),()=>{infiniteOxygen=!infiniteOxygen;Refresh();});
-        speedLabel=Button(panel.transform,"",new Vector2(205,197),new Vector2(390,48),()=>{fast=!fast;ApplySpeed();Refresh();});
+        speedLabel=Button(panel.transform,"",new Vector2(205,197),new Vector2(390,48),()=>{speedIndex=(speedIndex+1)%Speeds.Length;ApplySpeed();Refresh();});
         Button(panel.transform,"RETURN TO SPAWN",new Vector2(-205,137),new Vector2(390,48),()=>{if(player==null)return;var c=player.GetComponent<CharacterController>();bool enabled=c.enabled;c.enabled=false;player.transform.SetPositionAndRotation(spawn,facing);c.enabled=enabled;});
-        Button(panel.transform,"RESET MONSTERS + NIGHT",new Vector2(205,137),new Vector2(390,48),()=>SceneManager.LoadScene(SceneManager.GetActiveScene().name));
-        Label(panel.transform,"RESET RELOADS THE WHOLE NIGHT, INCLUDING OBJECTIVES.",new Vector2(0,91),new Vector2(800,28),13);
+        Button(panel.transform,"RESET MONSTERS + NIGHT",new Vector2(205,137),new Vector2(390,48),()=>HostAction(RestartNight));
+        ignoreLabel=Button(panel.transform,"",new Vector2(-205,81),new Vector2(390,42),()=>{ignoreMonsters=!ignoreMonsters;Refresh();});
+        invincibleLabel=Button(panel.transform,"",new Vector2(205,81),new Vector2(390,42),()=>{invincible=!invincible;Refresh();});
         string[] names={"CLEAR WEATHER","DUST FRONT","STATIC STORM","CROSSWIND","METEOR SHOWER","DUST VORTEX"};
         for(int i=0;i<names.Length;i++){var kind=(NightWeather)i;Button(panel.transform,names[i],new Vector2(i%2==0?-205:205,35-(i/2)*60),new Vector2(390,48),()=>Weather(kind));}
-        Button(panel.transform,"POWER OUTAGE",new Vector2(-205,-155),new Vector2(390,48),()=>PowerSystem.Instance?.TriggerWeatherOutage());
-        Button(panel.transform,"RESTORE POWER",new Vector2(205,-155),new Vector2(390,48),()=>PowerSystem.Instance?.RestorePower());
+        Button(panel.transform,"POWER OUTAGE",new Vector2(-205,-155),new Vector2(390,48),()=>HostAction(()=>PowerSystem.Instance?.TriggerWeatherOutage()));
+        Button(panel.transform,"RESTORE POWER",new Vector2(205,-155),new Vector2(390,48),()=>HostAction(()=>PowerSystem.Instance?.RestorePower()));
         Button(panel.transform,"SOLAR FLARE",new Vector2(-205,-215),new Vector2(390,48),()=>{
+            if(!CanControlWorld())return;
             var flare=FindFirstObjectByType<SolarFlareSystem>();
             if(flare!=null){flare.TriggerDevFlare();status.text=flare.IsFlareActive?"Solar flare active.":"Restore power before triggering a solar flare.";}
             else status.text="This night has no solar flare system.";
         });
         Button(panel.transform,"FLASHLIGHT ON",new Vector2(205,-215),new Vector2(390,48),()=>player?.GetComponent<OxygenSystem>()?.SetFlashlightEnabled(true));
         Button(panel.transform,"REPLAY HORIZON GIANT (NIGHT 4)",new Vector2(0,-273),new Vector2(800,40),()=>{
+            if(!CanControlWorld())return;
             status.text=HorizonWalker.ReplayForDev()?"Giant crossing restarted beyond the north edge of the map.":"Available in Night 4 Dev Play only.";
         });
         status=Label(panel.transform,"Weather spawns ahead of you. Go outside to see it.",new Vector2(0,-310),new Vector2(800,30),14);
         Button(panel.transform,"RESUME  [ESC]",new Vector2(-205,-350),new Vector2(390,52),()=>SetOpen(false));
-        Button(panel.transform,"MAIN MENU",new Vector2(205,-350),new Vector2(390,52),()=>SceneManager.LoadScene("MainMenu"));
+        Button(panel.transform,Online ? "LEAVE SESSION" : "MAIN MENU",new Vector2(205,-350),new Vector2(390,52),LeaveTest);
         Refresh();SetOpen(false);
     }
-    void Refresh(){oxygenLabel.text="INFINITE OXYGEN: "+(infiniteOxygen?"ON":"OFF");speedLabel.text="MOVE SPEED: "+(fast?"3x":"1x");}
-    void ApplySpeed(){if(player!=null){player.walkSpeed=walk*(fast?3:1);player.sprintSpeed=sprint*(fast?3:1);}}
+    void Refresh(){oxygenLabel.text="INFINITE OXYGEN: "+(infiniteOxygen?"ON":"OFF");speedLabel.text="MOVE SPEED: "+Speeds[speedIndex]+"x";ignoreLabel.text="MONSTERS IGNORE ME: "+(ignoreMonsters?"ON":"OFF");invincibleLabel.text="INVINCIBLE: "+(ignoreMonsters?"ON (HIDDEN)":invincible?"ON":"OFF");PublishPersonalSettings();}
+    void ApplySpeed(){if(player!=null){player.walkSpeed=walk*Speeds[speedIndex];player.sprintSpeed=sprint*Speeds[speedIndex];}}
     void Weather(NightWeather kind)
     {
+        if(!CanControlWorld())return;
         var clock=NightTimeManager.Instance;if(clock==null||player==null)return;
         if(kind==NightWeather.None){clock.SetDevWeather(default);status.text="Weather cleared.";return;}
         Vector3 center=player.transform.position+player.transform.forward*43;

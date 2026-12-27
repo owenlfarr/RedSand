@@ -180,7 +180,7 @@ public sealed class PowerStationWatcher : NetworkBehaviour
 
     public bool IsEligible(NetworkObject player)
     {
-        if (player == null || !player.IsSpawned) return false;
+        if (player == null || !player.IsSpawned || DevPlay.HiddenFromMonsters(player)) return false;
         var oxygen = player.GetComponent<NetworkOxygenState>();
         if (oxygen == null || oxygen.IsDead.Value || oxygen.IsInBunker.Value) return false;
         var zones = player.GetComponent<OxygenSystem>();
@@ -279,7 +279,7 @@ public sealed class PowerStationWatcher : NetworkBehaviour
     void FailEncounter(NetworkObject player)
     {
         if (NightTransition.BlocksGameplay) return;
-        if (!IsServer || !IsEligible(player)) return;
+        if (!IsServer || !IsEligible(player) || DevPlay.IsInvincible(player)) return;
         // Death remains authoritative; only the victim receives the timed presentation.
         var oxygen = player.GetComponent<NetworkOxygenState>();
         if (oxygen != null)
@@ -488,7 +488,7 @@ public sealed class PowerStationWatcher : NetworkBehaviour
 
     bool EligibleOffline(OxygenSystem candidate)
     {
-        if (candidate == null || !candidate.isActiveAndEnabled || candidate.IsDead() || candidate.IsInsideBunkerZone()) return false;
+        if (DevPlay.HiddenFromMonsters(candidate) || candidate == null || !candidate.isActiveAndEnabled || candidate.IsDead() || candidate.IsInsideBunkerZone()) return false;
         var controller = candidate.GetComponent<PlayerController>();
         return controller != null && controller.isActiveAndEnabled;
     }

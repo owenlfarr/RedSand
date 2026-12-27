@@ -168,6 +168,7 @@ public class JumpscareSystem : NetworkBehaviour
 
     IEnumerator JumpscareSequence(Sprite sprite, Texture2D texture, string message, AudioClip customSound, Transform model = null, bool apparition = false)
     {
+        if (DevPlay.Invincible) yield break;
         if (isJumpscareActive) yield break;
         RefreshLocalPlayerReference();
         isJumpscareActive = true;

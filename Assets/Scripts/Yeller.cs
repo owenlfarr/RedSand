@@ -66,7 +66,7 @@ public sealed class Yeller : NetworkBehaviour
         closest=player;best=distance;
     }
     bool TryPlayer(ulong id,out PlayerController player){player=null;if(Online){if(IsServer){if(!NetworkManager.ConnectedClients.TryGetValue(id,out var client)||client.PlayerObject==null)return false;player=client.PlayerObject.GetComponent<PlayerController>();}else{foreach(var obj in NetworkManager.SpawnManager.SpawnedObjectsList)if(obj!=null&&obj.IsPlayerObject&&obj.OwnerClientId==id){player=obj.GetComponent<PlayerController>();break;}}}else player=FindFirstObjectByType<PlayerController>();return Living(player);}
-    bool Living(PlayerController player){if(player==null)return false;if(Online){var life=player.GetComponent<NetworkOxygenState>();return player.IsSpawned&&life!=null&&life.IsSpawned&&!life.IsDead.Value&&(!IsServer||(NetworkManager.ConnectedClients.TryGetValue(player.OwnerClientId,out var client)&&client.PlayerObject==player.NetworkObject));}var oxygen=player.GetComponent<OxygenSystem>();return player.isActiveAndEnabled&&(oxygen==null||!oxygen.IsDead());}
+    bool Living(PlayerController player){if(DevPlay.HiddenFromMonsters(player)||player==null)return false;if(Online){var life=player.GetComponent<NetworkOxygenState>();return player.IsSpawned&&life!=null&&life.IsSpawned&&!life.IsDead.Value&&(!IsServer||(NetworkManager.ConnectedClients.TryGetValue(player.OwnerClientId,out var client)&&client.PlayerObject==player.NetworkObject));}var oxygen=player.GetComponent<OxygenSystem>();return player.isActiveAndEnabled&&(oxygen==null||!oxygen.IsDead());}
     static bool InBunker(PlayerController player){var life=player.GetComponent<NetworkOxygenState>();if(life!=null&&life.IsSpawned&&life.IsInBunker.Value)return true;var oxygen=player.GetComponent<OxygenSystem>();return oxygen!=null&&oxygen.IsInsideBunkerZone();}
     public static bool TryAttract(Component monster,out PlayerController player,out Yeller caller){
         player=null;caller=null;float nearest=float.PositiveInfinity;
@@ -75,7 +75,7 @@ public sealed class Yeller : NetworkBehaviour
     }
     public static bool ClearSight(Vector3 from,Vector3 to,Transform monster,Transform player){var delta=to-from;foreach(var hit in Physics.RaycastAll(from,delta.normalized,delta.magnitude,~0,QueryTriggerInteraction.Ignore)){if(hit.transform.IsChildOf(monster)||hit.transform.IsChildOf(player)||hit.collider.GetComponentInParent<PlayerController>()!=null)continue;return false;}return true;}
     public void ResolveContact(Component monster,PlayerController player){
-        if(!IsScreaming||!Living(player)||InBunker(player)||(Online&&(!IsSpawned||!IsServer)))return;
+        if(DevPlay.IsInvincible(player)||!IsScreaming||!Living(player)||InBunker(player)||(Online&&(!IsSpawned||!IsServer)))return;
         if(Vector3.Distance(monster.transform.position,player.transform.position)>1.25f||!ClearSight(monster.transform.position+Vector3.up,player.transform.position+Vector3.up,monster.transform,player.transform))return;
         if(monster is PowerStationWatcher watcher){watcher.KillFromYeller(player);return;}
         if(Online){var life=player.GetComponent<NetworkOxygenState>();life.UseBlackDeathIntro.Value=false;life.IsDead.Value=true;DeathClientRpc(new ClientRpcParams{Send=new ClientRpcSendParams{TargetClientIds=new[]{player.OwnerClientId}}});}

@@ -114,6 +114,7 @@ public sealed class BlindLungeMonster : NetworkBehaviour
         if(Online){Position.Value=transform.position;Yaw.Value=transform.eulerAngles.y;State.Value=(int)phase;}
     }
     public bool HearNoise(Vector3 point,float audibleRadius,bool distraction=false){
+        if(!Online && DevPlay.MonstersIgnorePlayer && !distraction)return false;
         if(!Authority||!Finite(point)||Time.time<priorityUntil&&!distraction)return false;
         float radius=Mathf.Min(hearingRange,Mathf.Max(0,audibleRadius));
         // Solid structures muffle noise, but sight never determines whether a player is hunted.
@@ -181,12 +182,19 @@ public sealed class BlindLungeMonster : NetworkBehaviour
         foreach(var t in Terrain.activeTerrains){var start=t.transform.position;var size=t.terrainData.size;Vector3 pos=transform.position;if(pos.x<start.x||pos.x>start.x+size.x||pos.z<start.z||pos.z>start.z+size.z)continue;
             bool enabled=motor.enabled;motor.enabled=false;pos.y=t.SampleHeight(pos)+start.y+.05f;transform.position=pos;motor.enabled=enabled;break;}
     }
+    bool devWasHidden;
     void ObserveMovement(){
+        bool hidden=!Online && DevPlay.MonstersIgnorePlayer;
+        if(hidden&&!devWasHidden){
+            heard=false;hasLastSound=false;remaining=0;priorityUntil=0;memoryUntil=0;
+            phase=Phase.Listening;nextWander=0;
+        }
+        devWasHidden=hidden;
         if(Online){foreach(var client in NetworkManager.ConnectedClientsList){var obj=client.PlayerObject;if(!Living(obj))continue;ObservePlayer(client.ClientId,obj.GetComponent<PlayerController>());}}
         else {var p=FindFirstObjectByType<PlayerController>();if(p!=null&&(p.GetComponent<OxygenSystem>()==null||!p.GetComponent<OxygenSystem>().IsDead()))ObservePlayer(0,p);}
     }
     void ObservePlayer(ulong id,PlayerController player){
-        if(player==null)return;Vector3 pos=player.transform.position;
+        if(player==null || DevPlay.HiddenFromMonsters(player)){lastPositions.Remove(id);footsteps.Remove(id);grounded.Remove(id);return;}Vector3 pos=player.transform.position;
         if(lastPositions.TryGetValue(id,out var previous)){
             float move=Vector3.ProjectOnPlane(pos-previous,Vector3.up).magnitude;
             footsteps.TryGetValue(id,out float distance);
@@ -201,7 +209,7 @@ public sealed class BlindLungeMonster : NetworkBehaviour
     void OnControllerColliderHit(ControllerColliderHit hit){
         if (NightTransition.BlocksGameplay) return;
         if(!Authority||phase!=Phase.Lunging)return;
-        var player=hit.collider.GetComponentInParent<PlayerController>();if(player==null)return;
+        var player=hit.collider.GetComponentInParent<PlayerController>();if(player==null || DevPlay.IsInvincible(player))return;
         if(Online){var obj=player.GetComponent<NetworkObject>();if(!Living(obj))return;var life=player.GetComponent<NetworkOxygenState>();life.UseBlackDeathIntro.Value=false;life.IsDead.Value=true;KillOwnerClientRpc(new ClientRpcParams{Send=new ClientRpcSendParams{TargetClientIds=new[]{obj.OwnerClientId}}});}
         else
         {
@@ -312,7 +320,7 @@ public sealed class BlindLungeMonster : NetworkBehaviour
         Destroy(source.gameObject,clip.length+.1f);
     }
     public void ReportLocalSpeech(){if(Online&&!IsSpawned)return;if(Online)SpeechServerRpc();else{var p=FindFirstObjectByType<PlayerController>();if(p!=null)HearNoise(p.transform.position,hearingRange);}}
-    [ServerRpc(RequireOwnership=false)]void SpeechServerRpc(ServerRpcParams rpc=default){ulong id=rpc.Receive.SenderClientId;if(nextVoice.TryGetValue(id,out float next)&&Time.time<next)return;nextVoice[id]=Time.time+.5f;if(TryPlayer(id,out var p))HearNoise(p.transform.position,hearingRange);}
+    [ServerRpc(RequireOwnership=false)]void SpeechServerRpc(ServerRpcParams rpc=default){ulong id=rpc.Receive.SenderClientId;if(nextVoice.TryGetValue(id,out float next)&&Time.time<next)return;nextVoice[id]=Time.time+.5f;if(TryPlayer(id,out var p) && !DevPlay.HiddenFromMonsters(p))HearNoise(p.transform.position,hearingRange);}
     void OnDisable(){if(heartbeat!=null)heartbeat.Stop();if(lungeAudio!=null)lungeAudio.Stop();}
     public override void OnDestroy(){if(Instance==this)Instance=null;foreach(var v in rockVisuals.Values)if(v!=null)Destroy(v.gameObject);if(beat!=null)Destroy(beat);if(impact!=null)Destroy(impact);if(generatedLunge!=null)Destroy(generatedLunge);base.OnDestroy();}
     void OnDrawGizmosSelected(){Gizmos.color=Color.yellow;Gizmos.DrawWireSphere(transform.position,hearingRange);Gizmos.color=Color.red;Gizmos.DrawLine(transform.position,transform.position+transform.forward*lungeDistance);}

@@ -92,7 +92,7 @@ public sealed class EyeMonster : NetworkBehaviour
         motor.enabled=false; transform.position=point; motor.enabled=true; PickDestination();
     }
     void PickDestination() { Vector2 p=Random.insideUnitCircle*roamRadius; destination=home+new Vector3(p.x,0,p.y); destination.y=transform.position.y; nextDestination=Time.time+10f; }
-    bool Alive(NetworkObject player) => player!=null && player.IsSpawned && player.TryGetComponent<NetworkOxygenState>(out var life) && !life.IsDead.Value;
+    bool Alive(NetworkObject player) => player!=null && !DevPlay.HiddenFromMonsters(player) && player.IsSpawned && player.TryGetComponent<NetworkOxygenState>(out var life) && !life.IsDead.Value;
     void Update()
     {
         if (NightTransition.BlocksGameplay) { steps.Stop(); return; }
@@ -115,7 +115,7 @@ public sealed class EyeMonster : NetworkBehaviour
             if(!offlineReady) { InitializeHome(); PlaceInsidePatrol(); motor.enabled=true; SnapToFloor(1000f); offlineReady=true; }
             var camera=Camera.main; var player=camera!=null?camera.GetComponentInParent<PlayerController>():null;
             var life=player!=null?player.GetComponent<OxygenSystem>():null;
-            bool alive=player!=null&&(life==null||!life.IsDead());
+            bool alive=!DevPlay.MonstersIgnorePlayer&&player!=null&&(life==null||!life.IsDead());
             bool watched=alive&&CameraSees(camera,player.transform);
             if(yeller.Tick(this,motor,chaseSpeed,out var called)){localMode=(int)Mode.Chasing;movedThisFrame=true;Present();return;}
             if(yeller.Released)PickDestination();
@@ -150,7 +150,7 @@ public sealed class EyeMonster : NetworkBehaviour
         }
         TickMovement(nearest!=null?nearest.transform:null,watched);
         Target.Value=nearest!=null?nearest.OwnerClientId:ulong.MaxValue;
-        if(nearest!=null && CanKill(nearest.transform))
+        if(nearest!=null && !DevPlay.IsInvincible(nearest) && CanKill(nearest.transform))
         {
             var life=nearest.GetComponent<NetworkOxygenState>();
             life.UseBlackDeathIntro.Value=false; life.IsDead.Value=true;
