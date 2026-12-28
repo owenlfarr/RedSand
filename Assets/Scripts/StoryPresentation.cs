@@ -75,8 +75,6 @@ internal sealed class StoryPresentation : MonoBehaviour
             if(Input.GetKeyDown(KeyCode.J)||Input.GetKeyDown(KeyCode.K))clock.Choose(Input.GetKeyDown(KeyCode.K));
         }
         if(clock.Chapter==7 && clock.Flag(8) && !clock.Flag(1)) Beacon(clock.SurveyPoint,"SURVEY");
-        if(clock.Chapter==4 && clock.ShiftSeconds>=240 && !clock.Flag(1))
-            task.text+="\nARCHIVE   /   "+(clock.Westbound?"E  →  W":"W  →  E");
     }
     void Beacon(Vector3 point,string name)
     {

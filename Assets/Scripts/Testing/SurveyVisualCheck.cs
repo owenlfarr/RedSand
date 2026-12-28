@@ -11,7 +11,8 @@ public sealed class SurveyVisualCheck : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
     {
-        if(Array.IndexOf(Environment.GetCommandLineArgs(),"-surveyVisual")<0) return;
+        if(Array.IndexOf(Environment.GetCommandLineArgs(),"-surveyVisual")<0 &&
+            Array.IndexOf(Environment.GetCommandLineArgs(),"-northVisual")<0) return;
         var g=new GameObject("Survey visual check");
         DontDestroyOnLoad(g);g.AddComponent<SurveyVisualCheck>();
     }
@@ -24,10 +25,12 @@ public sealed class SurveyVisualCheck : MonoBehaviour
         Directory.CreateDirectory("Logs/SurveyVisual");
         yield return new WaitForSecondsRealtime(2);
         var dev=FindFirstObjectByType<DevPlay>();
-        typeof(DevPlay).GetMethod("Launch",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(dev,new object[]{"Night 9"});
+        bool north=Array.IndexOf(Environment.GetCommandLineArgs(),"-northVisual")>=0;
+        typeof(DevPlay).GetMethod("Launch",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(dev,new object[]{north?"Night 4":"Night 9"});
         yield return new WaitUntil(()=>NightTimeManager.Instance && !NightTransition.BlocksGameplay &&
             NightTimeManager.Instance.CurrentPlayer && NightTimeManager.Instance.CurrentPlayer.PresentationReady);
         var c=NightTimeManager.Instance;
+        if(north){yield return NorthVisual(c);yield break;}
         var actor=c.CurrentPlayer;
         var presentation=c.GetComponent<StoryPresentation>();
         typeof(NightTimeManager).GetField("totalElapsedTime",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(c,185f);
@@ -77,6 +80,35 @@ public sealed class SurveyVisualCheck : MonoBehaviour
         }
         yield return new WaitForSecondsRealtime(1);
         Debug.Log("[Survey] Finished visual check");Application.Quit();
+    }
+    IEnumerator NorthVisual(NightTimeManager c)
+    {
+        const BindingFlags fields=BindingFlags.NonPublic|BindingFlags.Instance;
+        var console=FindFirstObjectByType<SCameraNightVisionInteraction>();
+        c.GetComponent<StoryPresentation>().Cross(console.ConsolePoint.position+Vector3.left*2.4f);
+        yield return new WaitForSecondsRealtime(.4f);
+        typeof(SCameraNightVisionInteraction).GetField("viewing",fields).SetValue(console,true);
+        typeof(NightTimeManager).GetField("hourTimer",fields).SetValue(c,180f);
+        typeof(NightTimeManager).GetField("totalElapsedTime",fields).SetValue(c,180f);
+        yield return new WaitUntil(()=>c.TrackAge>0);
+        var folder=Path.GetFullPath("Logs/SurveyVisual");
+        yield return new WaitUntil(()=>c.TrackAge>=30);
+        ScreenCapture.CaptureScreenshot(Path.Combine(folder,"North.png"));
+        yield return new WaitUntil(()=>c.TrackAge>=HorizonWalker.Duration+1);
+        ScreenCapture.CaptureScreenshot(Path.Combine(folder,"Replay.png"));
+        yield return new WaitForSecondsRealtime(.5f);
+        var recorder=typeof(SCameraNightVisionInteraction).GetMethod("UpdateRecorder",fields);
+        var progress=typeof(SCameraNightVisionInteraction).GetField("trackHold",fields);
+        recorder.Invoke(console,new object[]{true});
+        recorder.Invoke(console,new object[]{false});
+        if (c.TrackSaved || (float)progress.GetValue(console)!=0) throw new Exception("Interrupted recording");
+        progress.SetValue(console,1.24999f);
+        recorder.Invoke(console,new object[]{true});
+        yield return new WaitForSecondsRealtime(.4f);
+        ScreenCapture.CaptureScreenshot(Path.Combine(folder,"Routed.png"));
+        yield return new WaitForSecondsRealtime(1);
+        Debug.Log("[North] saved="+c.TrackSaved+" channel="+c.Sector);
+        Application.Quit(c.TrackSaved?0:1);
     }
     void Capture(Camera camera,string id)
     {

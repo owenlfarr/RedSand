@@ -17,7 +17,7 @@ public sealed class DevMultiplayerTest : MonoBehaviour
 {
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     int CrewSize => fullCrew ? RelayPartyManager.LobbyPlayerLimit : 3;
-    bool fullCrew;
+    bool fullCrew, northCheck, sentTrack;
     bool StoryTest => Array.IndexOf(Environment.GetCommandLineArgs(),"-storySweep")>=0;
     string role; NetworkManager manager; RelayPartyManager party; DevPlay dev;
     bool lockerCheck, lockerPass;
@@ -35,6 +35,7 @@ public sealed class DevMultiplayerTest : MonoBehaviour
     void Field(string name, object value) => typeof(DevPlay).GetField(name, Private).SetValue(dev, value);
     IEnumerator Start()
     {
+        northCheck=Array.IndexOf(Environment.GetCommandLineArgs(),"-northCheck")>=0;
         fullCrew=Array.IndexOf(Environment.GetCommandLineArgs(),"-fullCrew")>=0;
         Directory.CreateDirectory("Logs/DevMultiplayer");
         Application.runInBackground = true; Application.targetFrameRate = 25; QualitySettings.vSyncCount = 0;
@@ -90,6 +91,17 @@ public sealed class DevMultiplayerTest : MonoBehaviour
         {
             var clock=NightTimeManager.Instance;
             report+="|"+obj.IsOwner+"|"+clock.Record.seed+"|"+clock.Record.phase;
+            if (northCheck && clock.NorthWatch && clock.TrackAvailable && role=="client3")
+            {
+                var console=FindFirstObjectByType<SCameraNightVisionInteraction>();
+                if (!sentTrack)
+                {
+                    clock.GetComponent<StoryPresentation>().Cross(console.ConsolePoint.position+Vector3.up);
+                    sentTrack=true;
+                }
+                else clock.SaveNorthTrack(3);
+            }
+            if (northCheck && clock.TrackSaved) report+="|saved="+clock.Sector;
             if(clock.WeatherReserved) report+="|weather="+clock.Weather.Kind+"|hunter="+(FindFirstObjectByType<ZombieAI>()!=null);
         }
         else if (ready) report += "|" + DevPlay.HiddenFromMonsters(obj) + "|" + DevPlay.IsInvincible(obj) + "|" + (int)NightTimeManager.Instance.Weather.Kind;
@@ -201,7 +213,7 @@ public sealed class DevMultiplayerTest : MonoBehaviour
             var c=NightTimeManager.Instance;
             if(seed==0)seed=c.Record.seed;
             Check(c.secondsPerHour==60 && c.Story && c.Record.seed==seed && c.Chapter==n,"chapter and seed "+n);
-            yield return Wait(()=>reports.Values.All(r=>r.EndsWith("|True|"+seed+"|0")),"remote owner and seed "+n,15);
+            yield return Wait(()=>reports.Values.All(r=>r.EndsWith("|True|"+seed+"|0"+(northCheck && n==5 ? "|saved="+c.Sector : ""))),"remote owner and seed "+n,15);
             Check(manager.ConnectedClientsList.All(p=>p.PlayerObject.IsSpawned && p.ClientId==p.PlayerObject.OwnerClientId),"ownership "+n);
             yield return new WaitForSecondsRealtime(1);
             if(n==1)
@@ -218,7 +230,34 @@ public sealed class DevMultiplayerTest : MonoBehaviour
             if(n>=2) Check(FindFirstObjectByType<ZombieAI>() || FindFirstObjectByType<EyeMonster>() ||
                 FindFirstObjectByType<BlindLungeMonster>(), "opening threat "+n);
             if(n==3 || n==7)Check(FindFirstObjectByType<DrillSystem>()!=null,"drill present "+n);
-            if(n==3 || n==4)
+            if(northCheck && n==4)
+            {
+                Check(c.WorkOrder=="" && c.Choice=="","no HUD assignment");
+                c.SaveNorthTrack(3);
+                Check(!c.TrackSaved,"no track before crossing");
+                typeof(NightTimeManager).GetField("totalElapsedTime",Private).SetValue(c,180f);
+                yield return Wait(()=>c.TrackAvailable,"north motion acquired",20);
+                c.SaveNorthTrack(0);
+                Check(!c.TrackSaved,"other feed rejected");
+                yield return Wait(()=>c.TrackSaved && reports.Values.All(r=>r.EndsWith("|saved="+c.Sector)),
+                    "remote operator routed shared track",18);
+            }
+            if(northCheck && n==5)
+            {
+                yield return Wait(()=>c.TrackReserve && reports.Values.All(r=>r.EndsWith("|saved="+c.Sector)),
+                    "crew carried direction and reserve",10);
+                var console=FindFirstObjectByType<SCameraNightVisionInteraction>();
+                Check((int)typeof(SCameraNightVisionInteraction).GetField("speakerChannel",Private).GetValue(console)==c.Sector,
+                    "matching approach selected");
+                typeof(NightTimeManager).GetField("totalElapsedTime",Private).SetValue(c,125f);
+                for(int i=0;i<3;i++) Check((bool)Call(c,"StorySpeaker",c.Sector),"free pulse "+i);
+                Check(!c.FreePulse(c.Sector),"reserve spent once");
+                using(var done=new FastBufferWriter(1,Allocator.Temp)) manager.CustomMessagingManager.SendNamedMessageToAll("DevTestDone",done);
+                finished=true;
+                Debug.Log("[DevTest] PASS north handoff");
+                yield return new WaitForSecondsRealtime(1);Application.Quit();yield break;
+            }
+            if(!northCheck && (n==3 || n==4))
             {
                 var timer=typeof(NightTimeManager).GetField("totalElapsedTime",Private);
                 timer.SetValue(c,n==3 ? 93f : 32f);

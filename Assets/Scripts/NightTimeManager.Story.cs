@@ -26,6 +26,7 @@ public partial class NightTimeManager
     }
 
     const int Logged=1, LightKit=2, Trench=4, Chosen=8, First=16, Second=32, Extra=64, Tested=128, DawnOutage=256, HuntStarted=512, FieldSearch=1024;
+    const int NorthTrack=2048, ReserveSpent=4096;
     internal const int Walk=1, Return=2, Broadcast=3;
     readonly NetworkVariable<Shift> replicatedShift=new NetworkVariable<Shift>();
     Shift localShift;
@@ -45,7 +46,41 @@ public partial class NightTimeManager
     internal bool HasTrench => Flag(Trench);
     internal double StoryTime => IsNetworkSessionActive()?NetworkManager.ServerTime.Time:Time.unscaledTimeAsDouble;
     internal int Variant => (Record.seed >> (Chapter+1)) & 3;
-    internal int Sector => (Westbound?6:2)+((Record.seed>>12)&1);
+    HorizonWalker northWalker;
+    internal bool NorthWatch => Story && Chapter==4 && !NightEnded;
+    internal bool TrackSaved => Flag(NorthTrack);
+    internal bool TrackReserve => Story && Chapter==5 && TrackSaved && !Flag(ReserveSpent);
+    internal int Sector => NorthWatch || Chapter==5 && TrackSaved
+        ? (Westbound ? 2 : 4) : (Westbound?6:2)+((Record.seed>>12)&1);
+    internal float TrackAge {
+        get {
+            if (!NorthWatch) return -1;
+            if (!northWalker) northWalker=GetComponent<HorizonWalker>();
+            return northWalker ? northWalker.TrackAge : -1;
+        }
+    }
+    internal Vector3 TrackCenter => northWalker.TrackCenter;
+    internal bool TrackAvailable => NorthWatch && !TrackSaved && TrackAge>=6 &&
+        !NightTransition.BlocksGameplay && !WeatherActive(NightWeather.StaticStorm) &&
+        PowerSystem.Instance && !PowerSystem.Instance.IsPowerOut && (!solar || !solar.IsFlareActive);
+    internal void SaveNorthTrack(int channel)
+    {
+        if (!TrackAvailable) return;
+        if (IsNetworkSessionActive()) { if (IsSpawned) SaveNorthTrackServerRpc(channel); }
+        else AcceptNorthTrack(CurrentPlayer,channel);
+    }
+    [ServerRpc(RequireOwnership=false)]
+    void SaveNorthTrackServerRpc(int channel, ServerRpcParams rpc=default)
+    {
+        if (NetworkManager.ConnectedClients.TryGetValue(rpc.Receive.SenderClientId,out var peer) && peer.PlayerObject)
+            AcceptNorthTrack(peer.PlayerObject.GetComponent<PlayerController>(),channel);
+    }
+    void AcceptNorthTrack(PlayerController crew,int channel)
+    {
+        if (!Authority || !TrackAvailable || !crew || crew.GetComponent<OxygenSystem>().IsDead() ||
+            !securityConsole || !securityConsole.CanSaveTrack(crew.transform,channel)) return;
+        Mark(NorthTrack|Logged);
+    }
     internal Vector3 SurveyPoint => Record.site + new Vector3(HasTrench?-24:24,0,15);
     internal bool Flag(int flag) => (Record.flags&flag)!=0;
     void Mark(int flag){var s=Record;if ((s.flags & flag)==flag) return;s.flags|=flag;Record=s;}
@@ -126,7 +161,7 @@ public partial class NightTimeManager
 
     void SaveNextShift()
     {
-        carry=Record;carry.flags&=LightKit|Trench;
+        carry=Record;carry.flags&=LightKit|Trench|(Chapter==4 ? NorthTrack : 0);
         destination=Chapter+1;
         if (!IsNetworkSessionActive() && drill && NightTransition.IsNightScene(nextSceneName))
         {
@@ -281,14 +316,7 @@ public partial class NightTimeManager
     void Schedule(float t)
     {
         var power=PowerSystem.Instance;
-        // An extra locker check from Night 6 onward even for crews who
-        // ignore the field orders. A missed window never queues a late Rush.
-        if (Chapter>=6 && !extraPass && t>=quietUntil && t>=recoveryUntil && !WeatherReserved &&
-            (!solar || !solar.IsFlareActive) && rush && t>=indoorReady)
-        {
-            int start=Chapter switch { 6=>48, 7=>130, 8=>110, _=>210 };
-            if (t>=start+Variant*3 && t<start+36 && rush.StoryPass()) extraPass=true;
-        }
+        if (Chapter>=3) TryBonusRush(t);
         switch(Chapter)
         {
             case 1:
@@ -338,7 +366,11 @@ public partial class NightTimeManager
                 if (t>=385 && t<425 && !Flag(Second) && !WeatherReserved && rush.StoryPass()) Mark(Second);
                 break;
             case 6:
-                if (t>=120 && !Flag(First)) { solar.TriggerSolarFlare();Mark(First); }
+                if (t>=120 && !Flag(First) && !rush.IsEventActive())
+                {
+                    solar.TriggerSolarFlare();
+                    if (solar.IsFlareActive) Mark(First);
+                }
                 if (Flag(First) && !solar.IsFlareActive) Mark(Logged);
                 break;
             case 7:
@@ -350,7 +382,7 @@ public partial class NightTimeManager
                 if (t>=270 && t<320 && t>=indoorReady && !Flag(Second) && !WeatherReserved && rush.StoryPass()) Mark(Second);
                 break;
             case 9:
-                if (t>=465 && t<490 && !Flag(Second) && !WeatherReserved && rush.StoryPass()) Mark(Second);
+                if (t>=465 && t<490 && !Flag(Second) && !WeatherReserved && !solar.IsFlareActive && rush.StoryPass()) Mark(Second);
                 if (t>=540) Mark(Logged);
                 break;
         }
@@ -371,7 +403,7 @@ public partial class NightTimeManager
     }
 
     internal bool FreePulse(int channel) => Story && !InEpilogue && (Chapter==5 || Chapter==8 || Chapter==9)
-        && channel==Sector && totalElapsedTime>=(Chapter==5?120:180) && (!Flag(Logged)||(!HasLight && !Flag(Tested)));
+        && channel==Sector && totalElapsedTime>=(Chapter==5?120:180) && (!Flag(Logged)||(!HasLight && !Flag(Tested))||TrackReserve);
 
     bool StorySpeaker(int channel)
     {
@@ -379,6 +411,7 @@ public partial class NightTimeManager
         if (channel==Sector && (Chapter==5?totalElapsedTime>=120:totalElapsedTime>=180))
         {
             bool free=FreePulse(channel);
+            if (TrackReserve && Flag(Tested)) Mark(ReserveSpent);
             if (Flag(Logged)) Mark(Tested);
             Mark(Logged);return free;
         }
@@ -397,17 +430,15 @@ public partial class NightTimeManager
         }
     }
 
-    internal string WorkOrder => Flag(Logged)?"SURVEY LOGGED   /   HOLD UNTIL 08:00":Chapter switch {
+    internal string WorkOrder => Chapter==4 ? string.Empty : Flag(Logged)?"SURVEY LOGGED   /   HOLD UNTIL 08:00":Chapter switch {
         2=>Flag(Second)?"RESTORE POWER   /   FREEZE ON STATIC":"CHECK LOCKERS   /   VERIFY SHELTER POWER",
         3=>!Flag(Logged) && drill && drill.RelocationBlocksDrilling?"MOVE DRILL TO IMPACT":"CORE SAMPLE   /   RUN IMPACT DRILL FOR 15s",
-        4=>totalElapsedTime<180?"OBSERVE NORTH   /   CROSSING AT 01:00":"SECURITY MONITOR   /   LOG DIRECTION",
         5 or 8 or 9=>"AUDIO TERMINAL   /   [ ] SELECT "+(Sector+1).ToString("00")+"   G PULSE AFTER "+(Chapter==5?"00:00":"01:00"),
         6=>"RESTORE SOLAR ARRAY   /   LIGHT REPELS WHISPER",
         7=>Flag(Chosen)?"DEPLOY DRILL AT SURVEY SITE":"SELECT A SURVEY LINE",
         _=>""};
 
     internal string Choice => Chapter switch {
-        4 when ShiftSeconds>=180 && !Flag(Logged) => "NORTH FEED   /   [J] WESTBOUND    [K] EASTBOUND",
         6 when !Flag(Chosen) => "SPARE CELL   /   [J] ROOF LIGHT    [K] SPEAKER",
         7 when !Flag(Chosen) => "SURVEY   /   [J] RIDGE    [K] TRENCH",
         _=>""};
@@ -425,7 +456,6 @@ public partial class NightTimeManager
     void ApplyChoice(PlayerController p,bool right)
     {
         if (!p || !Story || endingTriggered || InEpilogue || p.GetComponent<OxygenSystem>().IsDead() || Choice=="")return;
-        if (Chapter==4) { if(right!=Westbound)Mark(Logged); }
-        else Mark(Chosen|(Chapter==6 && !right?LightKit:Chapter==7 && right?Trench:0));
+        Mark(Chosen|(Chapter==6 && !right?LightKit:Chapter==7 && right?Trench:0));
     }
 }

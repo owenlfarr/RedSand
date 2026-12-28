@@ -218,7 +218,8 @@ public class RushMonsterEvent : NetworkBehaviour
 
     internal bool StoryPass()
     {
-        if (IsEventActive() || PowerSystem.Instance == null || PowerSystem.Instance.IsPowerOut) return false;
+        if (IsEventActive() || PowerSystem.Instance == null || PowerSystem.Instance.IsPowerOut ||
+            SolarFlareSystem.Instance?.IsFlareActive == true) return false;
         bool online = IsNetworkSessionActive();
         if (online ? !IsServer || !AnyPlayerInBunkerServer() : !IsLocalPlayerInBunker()) return false;
         StartCoroutine(online ? ExecuteRushEventServer() : ExecuteRushEventOffline());

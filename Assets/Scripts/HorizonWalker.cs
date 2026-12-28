@@ -46,6 +46,9 @@ public sealed class HorizonWalker : MonoBehaviour
     double Now => Online ? NetworkManager.Singleton.ServerTime.Time : Time.unscaledTimeAsDouble;
     double Begins => Online ? clock.HorizonBegins.Value : offlineBegins;
 
+    // Live and recorded traces use the same replicated start time and endpoints.
+    internal float TrackAge => Begins<0 ? -1f : (float)(Now-Begins);
+    internal Vector3 TrackCenter => (from+to)*.5f+Vector3.up*(Height*.38f);
     void Awake() { clock=GetComponent<NightTimeManager>(); active=this; }
     void Update()
     {

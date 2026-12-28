@@ -9,11 +9,12 @@ public partial class NightTimeManager
     {
         public readonly int start, end;
         public readonly NightWeather weather;
-        public HazardWindow(int start, int end, NightWeather weather)
-        { this.start=start; this.end=end; this.weather=weather; }
+        public readonly bool flare;
+        public HazardWindow(int start, int end, NightWeather weather, bool flare=false)
+        { this.start=start; this.end=end; this.weather=weather; this.flare=flare; }
     }
 
-    internal static List<HazardWindow> PlanHazards(int chapter, int seed)
+    internal static List<HazardWindow> PlanHazards(int chapter, int seed, float flareChance=0)
     {
         var plan=new List<HazardWindow>(5);
         if (chapter<3) return plan;
@@ -30,8 +31,10 @@ public partial class NightTimeManager
         }
         void Outage(int chance, int from, int until)
         {
-            if (rng.Next(100)<chance)
-                plan.Add(new HazardWindow(rng.Next(from,until-12),until,NightWeather.None));
+            // Roll the scene's flare odds independently. One repair per window.
+            bool flare=chapter!=6 && chance<100 && rng.NextDouble()<flareChance;
+            if (flare || rng.Next(100)<chance)
+                plan.Add(new HazardWindow(rng.Next(from,until-12),until,NightWeather.None,flare));
         }
         // Keep the crossing clear on 4, PA clear on 5, and leave space
         // for the solar repair on 6 and the bunker passes on 8 and 9.
@@ -75,12 +78,30 @@ public partial class NightTimeManager
         }
     }
 
+    // One optional pass in addition to the chapter encounter. The host rolls
+    // once per shift. Waiting outside or losing power can avoid it entirely.
+    int bonusRushAt=-1;
+    void TryBonusRush(float t)
+    {
+        if (extraPass || !rush || t<quietUntil || t<recoveryUntil || t<indoorReady ||
+            WeatherReserved || solar && solar.IsFlareActive) return;
+        if (bonusRushAt<0)
+        {
+            var rng=new Random(Record.seed ^ (Chapter*104729));
+            int earliest=Chapter switch { 6=>48, 7=>130, 8=>110, 9=>210, _=>473 };
+            int chance=Chapter switch { 3=>25,4=>35,5=>55,_=>85 };
+            bonusRushAt=rng.Next(100)<chance ? earliest+rng.Next(Chapter>=6?16:42) : int.MaxValue;
+        }
+        if (t>=bonusRushAt && t<bonusRushAt+20f && !GetComponent<PAScreecher>().IsActive &&
+            rush.StoryPass()) extraPass=true;
+    }
+
     List<HazardWindow> hazards;
     int nextHazard;
     float recoveryUntil, nextBlackout;
     void TickHazards(float t, PowerSystem power)
     {
-        hazards ??= PlanHazards(Chapter,Record.seed);
+        hazards ??= PlanHazards(Chapter,Record.seed,solar ? solar.flareChance : 0);
         if (nextHazard>=hazards.Count) return;
         if (!power || power.IsPowerOut || solar && solar.IsFlareActive || rush && rush.IsEventActive())
         {
@@ -95,7 +116,8 @@ public partial class NightTimeManager
         if (window.weather==NightWeather.None)
         {
             if (t<nextBlackout || drill && drill.CurrentRelocation.Stage==DrillRelocationStage.Carried) return;
-            power.TriggerWeatherOutage();
+            if (window.flare && solar) solar.TriggerSolarFlare();
+            else power.TriggerWeatherOutage();
         }
         else
         {
