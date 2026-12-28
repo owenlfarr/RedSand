@@ -76,6 +76,7 @@ public partial class NightTimeManager : NetworkBehaviour
         if (Instance == null)
         {
             Instance = this;
+            PrepareStory();
             InitializeLocalState();
         }
         else
@@ -95,9 +96,9 @@ public partial class NightTimeManager : NetworkBehaviour
 
     void Start()
     {
-        if (gameObject.scene.name == "Night 6") gameObject.AddComponent<Lamplighter>();
-        if (gameObject.scene.name == "Night 4") gameObject.AddComponent<HorizonWalker>();
-        if (PAScreecher.SupportsNight(gameObject.scene.name))
+        if (Story) StartStory();
+        if (Story && (Chapter == 4 || Chapter == 9)) gameObject.AddComponent<HorizonWalker>();
+        if (Story ? Chapter == 5 : PAScreecher.SupportsNight(gameObject.scene.name))
             CustomNight.ApplyScreecher(gameObject.AddComponent<PAScreecher>());
         CrewStressMonitor.Install();
         if (!IsNetworkSessionActive())
@@ -130,6 +131,7 @@ public partial class NightTimeManager : NetworkBehaviour
         if (IsServer)
         {
             InitializeNetworkState();
+            if (Story) SeedStory();
             if (NetworkGameState.Instance != null && NetworkGameState.Instance.IsSpawned)
             {
                 if (NetworkGameState.Instance.SessionSeedNetwork.Value == 0)
@@ -146,12 +148,17 @@ public partial class NightTimeManager : NetworkBehaviour
 
     void Update()
     {
+        TickStory();
         UpdateWeather();
 #if UNITY_EDITOR
         if (WeatherRangeController.Active) return;
 #endif
         PresentCoinVote();
         if (NightTransition.BlocksGameplay) return;
+        if (InEpilogue) {
+            if(IsNetworkSessionActive() && IsSpawned && !IsServer) SyncLocalStateFromNetwork();
+            return;
+        }
         if (!IsNetworkSessionActive())
         {
             UpdateLocalNightProgress();
@@ -210,8 +217,7 @@ public partial class NightTimeManager : NetworkBehaviour
         }
         else
         {
-            RollCameraFailures();
-            RollHourlyWeather();
+            if (!Story) { RollCameraFailures(); RollHourlyWeather(); }
         }
     }
 
@@ -233,10 +239,12 @@ public partial class NightTimeManager : NetworkBehaviour
     {
         if (IsNetworkSessionActive() && !IsServer) return;
         if (IsNetworkSessionActive() && EndingTriggeredNetwork.Value) return;
+        if (Story && Chapter == 9) { BeginWalk(); return; }
         endingTriggered = true;
         if (IsNetworkSessionActive()) EndingTriggeredNetwork.Value = true;
+        if (Story) SaveNextShift();
 
-        if (NightTransition.IsNightScene(gameObject.scene.name) && CanOfferCoinVote())
+        if ((!Story || Chapter == 3 || Chapter == 6 || Chapter == 8) && NightTransition.IsNightScene(gameObject.scene.name) && CanOfferCoinVote())
         {
             StartCoroutine(RunCoinVote());
             return;
@@ -271,6 +279,7 @@ public partial class NightTimeManager : NetworkBehaviour
             if (player != null && !player.IsDead())
             {
                 CustomNight.RecordClear(gameObject.scene.name);
+                if (Story) Networking.NightStartUnlock.Cleared(Chapter);
                 if (Networking.NightStartUnlock.UnlocksOnClear(gameObject.scene.name))
                     Networking.NightStartUnlock.Grant();
                 StartCoroutine(NightTransition.Instance.CompleteOffline(nextSceneName, showDawnCard, nightCard: showDawnCard));
@@ -291,6 +300,7 @@ public partial class NightTimeManager : NetworkBehaviour
     private void UnlockNightStartsClientRpc(ClientRpcParams rpc = default)
     {
         CustomNight.RecordClear(gameObject.scene.name);
+        if (Story) Networking.NightStartUnlock.Cleared(Chapter);
         if (Networking.NightStartUnlock.UnlocksOnClear(gameObject.scene.name))
             Networking.NightStartUnlock.Grant();
     }

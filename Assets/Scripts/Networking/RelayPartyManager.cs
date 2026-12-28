@@ -25,7 +25,7 @@ namespace Networking
 
         [Header("Scene")]
         [SerializeField] private string multiplayerSceneName = "Night1_MultiplayerTest";
-        [SerializeField, Range(0, 6), Tooltip("Editor-only starting night. Set to 0 to use the normal lobby choice.")]
+        [SerializeField, Range(0, 9), Tooltip("Editor-only starting night. Set to 0 to use the normal lobby choice.")]
         private int editorPlaytestStartingNight;
         private bool IsEditorPlaytest => Application.isEditor && editorPlaytestStartingNight > 0;
         public string SelectedStartingScene => DevPlay.NetworkStartingScene ?? (IsEditorPlaytest
@@ -1674,7 +1674,7 @@ namespace Networking
             startingNightButton.gameObject.SetActive(show);
             startingNightButton.interactable=!IsEditorPlaytest && NightStartUnlock.IsUnlocked && !isBusy;
             var label=startingNightButton.GetComponentInChildren<TMP_Text>();
-            if(label!=null)label.text=IsEditorPlaytest?$"Playtest: Night {editorPlaytestStartingNight}":NightStartUnlock.IsUnlocked?$"Starting night: {NightStartUnlock.SelectedNight}  [change]":"Night 1  /  Clear Night 4";
+            if(label!=null)label.text=IsEditorPlaytest?$"Playtest: Night {editorPlaytestStartingNight}":NightStartUnlock.IsUnlocked?$"Starting night: {NightStartUnlock.SelectedNight}  [change]":"Night 1  /  Clear to unlock next";
         }
 
         private static Button CreateMenuButton(Transform parent, string name, string labelText, Vector2 anchor, Vector2 size, Vector2 position, TextAlignmentOptions alignment)

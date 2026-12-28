@@ -132,14 +132,14 @@ public partial class NightTimeManager
     }
 #endif
 
-    private void RollHourlyWeather()
+    private void RollHourlyWeather(NightWeather scheduled = NightWeather.None)
     {
         if (!NightTransition.IsNightScene(gameObject.scene.name) || NightEnded || WeatherReserved ||
             (IsNetworkSessionActive() && (!IsSpawned || !IsServer)) ||
             SolarFlareSystem.Instance?.IsFlareActive == true || MeteorStrike.IsFlyingIn(gameObject.scene) ||
-            UnityEngine.Random.value >= HourlyWeatherChance(RadarWearRules.NightNumber(gameObject.scene.name))) return;
+            scheduled == NightWeather.None && UnityEngine.Random.value >= HourlyWeatherChance(RadarWearRules.NightNumber(gameObject.scene.name))) return;
 
-        var kind = (NightWeather)UnityEngine.Random.Range(1, 6);
+        var kind = scheduled != NightWeather.None ? scheduled : (NightWeather)UnityEngine.Random.Range(1, 6);
         if (!BunkerTablet.TryGetMapBounds(gameObject.scene, out var min, out var max)) return;
         Vector3 start = new Vector3(UnityEngine.Random.Range(min.x, max.x), 0, UnityEngine.Random.Range(min.y, max.y));
         Vector3 focus = start;

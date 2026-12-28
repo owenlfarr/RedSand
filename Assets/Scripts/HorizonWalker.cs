@@ -54,7 +54,7 @@ public sealed class HorizonWalker : MonoBehaviour
         if(!Online || clock.IsServer)
         {
             if(!NightTransition.BlocksGameplay)elapsedGameplay+=Time.deltaTime;
-            if(Begins<0 && elapsedGameplay>=TriggerDelay && SomeoneOutside()) Begin();
+            if(Begins<0 && (clock.Story ? clock.ShiftSeconds>=180 : elapsedGameplay>=TriggerDelay && SomeoneOutside())) Begin();
         }
         double begins=Begins;
         if(begins<0)return;
@@ -121,6 +121,7 @@ public sealed class HorizonWalker : MonoBehaviour
         foreach(var exit in FindObjectsByType<TeleportOnTouch>(FindObjectsSortMode.None))
             if(exit.gameObject.scene==gameObject.scene && exit.enableFlashlightOnTeleport && exit.teleportDestination!=null)
             {observer=exit.teleportDestination.position+Vector3.up*1.7f;break;}
+        if(clock.Story && clock.Westbound) (from,to)=(to,from);
         double time=Now+1;
         if(Online){clock.HorizonFrom.Value=from;clock.HorizonTo.Value=to;clock.HorizonObserver.Value=observer;clock.HorizonBegins.Value=time;}
         else offlineBegins=time;

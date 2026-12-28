@@ -50,6 +50,7 @@ public class PlayerController : NetworkBehaviour
         if (controller == null || (IsSpawned && !IsOwner)) return;
         if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening && !IsSpawned) return;
         if (oxygenSystem != null && oxygenSystem.IsDead()) return;
+        if (NightTimeManager.Instance?.InEpilogue == true && transform.position.y < -90 && transform.position.y > -117) return;
         if (transform.position.y >= fallRecoveryHeight) return;
 
         bool controllerEnabled = controller.enabled;
@@ -366,6 +367,7 @@ public class PlayerController : NetworkBehaviour
 
     private bool CanProcessLocalInput()
     {
+        if (NightTimeManager.Instance is {InEpilogue:true} story && story.Record.phase>=NightTimeManager.Broadcast) return false;
 #if UNITY_EDITOR
         if (WeatherRangeController.MenuOpen) return false;
 #endif
@@ -458,7 +460,7 @@ public class PlayerController : NetworkBehaviour
             landingImpactOffset = -landingImpactAmount;
         }
 
-        if (movementState != null)
+        if (movementState != null && movementState.IsSpawned)
         {
             movementState.IsGrounded.Value = isGrounded;
         }
@@ -492,7 +494,7 @@ public class PlayerController : NetworkBehaviour
         velocity.y += gravity * Time.deltaTime;
         controller.Move(velocity * Time.deltaTime);
 
-        if (movementState != null && (!IsSpawned || IsOwner))
+        if (movementState != null && movementState.IsSpawned && IsOwner)
         {
             movementState.MoveInput.Value = new Vector2(horizontal, vertical);
         }
@@ -551,7 +553,7 @@ public class PlayerController : NetworkBehaviour
             }
         }
 
-        if (movementState != null)
+        if (movementState != null && movementState.IsSpawned)
         {
             movementState.CanSprint.Value = canSprint;
             movementState.SprintEnergy.Value = sprintEnergy;
@@ -590,7 +592,7 @@ public class PlayerController : NetworkBehaviour
             playerCamera.localRotation = Quaternion.Euler(verticalRotation, 0f, 0f);
         }
 
-        if (movementState != null)
+        if (movementState != null && movementState.IsSpawned)
         {
             movementState.CameraPitch.Value = verticalRotation;
         }

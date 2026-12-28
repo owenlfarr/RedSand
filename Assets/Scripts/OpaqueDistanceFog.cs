@@ -17,6 +17,7 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
     private void OnEnable()
     {
         view = GetComponent<Camera>();
+        if (SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Null) return;
         authoredFarClip=view.farClipPlane;
         view.depthTextureMode |= DepthTextureMode.Depth;
         Shader shader = Resources.Load<Shader>("OpaqueDistanceFog");

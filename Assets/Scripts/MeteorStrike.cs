@@ -177,6 +177,11 @@ public sealed class MeteorStrike : MonoBehaviour
         var sky = spawnPosition + offset;
         var spread = Random.insideUnitCircle * targetSpread;
         var aim = targetPosition + new Vector3(spread.x, 0, spread.y) + offset;
+        if (NightTimeManager.Instance is { Story:true } clock)
+        {
+            aim=clock.Record.site;
+            sky=aim + new Vector3(-230,570,125);
+        }
         // The coordinates define a direction, not a forced landing point. Continue
         // beyond the aim point until the swept meteor actually reaches the ground.
         var beyond = aim + (aim - sky).normalized * 2000;

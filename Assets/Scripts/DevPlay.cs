@@ -115,7 +115,7 @@ public sealed partial class DevPlay : MonoBehaviour
     void BuildLauncher()
     {
         BuildCanvas(); nights.Clear();
-        for(int n=1;n<=7;n++) {string scene=n==1?"Night1_MultiplayerTest":"Night "+n;if(Application.CanStreamedLevelBeLoaded(scene))nights.Add(scene);}
+        for(int n=1;n<=9;n++) {string scene=n==1?"Night1_MultiplayerTest":"Night "+n;if(Application.CanStreamedLevelBeLoaded(scene))nights.Add(scene);}
         if(!nights.Contains(selectedScene)) selectedScene=nights.Count>0?nights[0]:null;
         var launcher=Box(ui.transform,"Dev launch",Vector2.zero,new Vector2(470,112),new Color(.015f,.02f,.018f,.97f));
         launcher.anchorMin=launcher.anchorMax=launcher.pivot=Vector2.zero;launcher.anchoredPosition=new Vector2(70,24);
@@ -176,9 +176,11 @@ public sealed partial class DevPlay : MonoBehaviour
             else status.text="This night has no solar flare system.";
         });
         Button(panel.transform,"FLASHLIGHT ON",new Vector2(205,-215),new Vector2(390,48),()=>player?.GetComponent<OxygenSystem>()?.SetFlashlightEnabled(true));
-        Button(panel.transform,"REPLAY HORIZON GIANT (NIGHT 4)",new Vector2(0,-273),new Vector2(800,40),()=>{
+        if (SceneManager.GetActiveScene().name=="Night 9")
+            Button(panel.transform,"SKIP TO CHECKPOINT WALK",new Vector2(0,-273),new Vector2(800,40),()=>HostAction(()=>NightTimeManager.Instance?.DevCheckpoint()));
+        else Button(panel.transform,"REPLAY HORIZON GIANT (NIGHT 4)",new Vector2(0,-273),new Vector2(800,40),()=>{
             if(!CanControlWorld())return;
-            status.text=HorizonWalker.ReplayForDev()?"Giant crossing restarted beyond the north edge of the map.":"Available in Night 4 Dev Play only.";
+            status.text=HorizonWalker.ReplayForDev()?"Giant crossing restarted beyond the north edge of the map.":"Available in Night 4 and 9 Dev Play.";
         });
         status=Label(panel.transform,"Weather spawns ahead of you. Go outside to see it.",new Vector2(0,-310),new Vector2(800,30),14);
         Button(panel.transform,"RESUME  [ESC]",new Vector2(-205,-350),new Vector2(390,52),()=>SetOpen(false));

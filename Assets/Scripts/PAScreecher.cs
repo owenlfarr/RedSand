@@ -43,7 +43,7 @@ public sealed class PAScreecher : MonoBehaviour
         }
         source.clip=screechClip;
         // Some nights stay completely quiet; others allow at most two or three scares.
-        nightlyEventLimit=Random.value<0.25f?0:Random.Range(2,4);
+        nightlyEventLimit=clock.Story ? 1 : Random.value<0.25f?0:Random.Range(2,4);
         nextCheck=Now+120;
     }
     public bool Trigger(float duration)
@@ -63,7 +63,7 @@ public sealed class PAScreecher : MonoBehaviour
         else if(networked){Restore();return;}
         double now=Now,end=Online?clock.PAScreechEndsAt.Value:offlineEnd;
         bool authority=!Online||clock.IsServer;
-        if(authority && eventsThisNight<nightlyEventLimit && now>=nextCheck && end<=now && Time.timeScale>0){
+        if(!clock.Story && authority && eventsThisNight<nightlyEventLimit && now>=nextCheck && end<=now && Time.timeScale>0){
             nextCheck=now+Mathf.Max(30,checkInterval);
             if((PowerSystem.Instance==null||!PowerSystem.Instance.IsPowerOut)&&Random.value<eventChance){Trigger(Random.Range(5f,15f));end=Online?clock.PAScreechEndsAt.Value:offlineEnd;}
         }

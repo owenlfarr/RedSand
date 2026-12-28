@@ -115,6 +115,13 @@ public sealed class CrewStressMonitor : MonoBehaviour
 
     private static string BuildReading(NetworkManager manager, bool online)
     {
+        var clock = NightTimeManager.Instance;
+        if (clock && clock.InEpilogue)
+            return clock.Record.phase switch {
+                NightTimeManager.Walk => "SHIFT COMPLETE\nREPORT TO CHECKPOINT",
+                NightTimeManager.Return => "INCOMING   /   PRIORITY 01\nAWAITING OPERATOR",
+                _ => "<color=#FFAA70>PLAYBACK   /   SEALED RECORD</color>\nCORRECTIONS   //   FLIGHT CONTROL"
+            };
         var monsters = FindObjectsByType<ZombieAI>(FindObjectsSortMode.None);
         var players = new List<OxygenSystem>();
         if (online)
@@ -148,6 +155,21 @@ public sealed class CrewStressMonitor : MonoBehaviour
                 .Append(stress == 0 ? "CALM 0/3" : "STRESSED " + stress + "/3").Append("</color>");
             if (++rows == Networking.RelayPartyManager.LobbyPlayerLimit) break; // Four rows fit the screen and UTF-8 snapshot.
         }
-        return result.Length == 0 ? "NO LIVING CREW OUTSIDE\nNO SURFACE SIGNALS" : result.ToString();
+        if (result.Length > 0) return result.ToString();
+        // Idle-only telemetry. No story text displaces a live stress reading.
+        const string idle = "NO LIVING CREW OUTSIDE\nNO SURFACE SIGNALS";
+        if (!clock || !clock.Story) return idle;
+        string line = clock.Chapter switch {
+            1 => "MARS   /   HABITABILITY SURVEY   /   04 ASSIGNED",
+            2 => "CUSTODY TAGS   04   /   PERSONAL CHANNELS LOCKED",
+            3 => "CORE 01   /   ORGANICS ABOVE BASELINE",
+            4 => "EPHEMERIS ERROR   /   MANUAL BEARING REQUIRED",
+            5 => "ARCHIVED SUIT IDS   /   07 OFFLINE",
+            6 => "SOLAR YIELD   /   BELOW MARS REFERENCE",
+            7 => "PRIOR CLAIM   /   INTAKE DATE SEALED",
+            8 => "UPLINK DELAY   /   OUTSIDE MARS TOLERANCE",
+            _ => "SENTENCE CREDIT   /   FINAL ENTRY PENDING"
+        };
+        return idle + "\n\n<size=72%><color=#B59676>" + line + "</color></size>";
     }
 }

@@ -325,6 +325,7 @@ public class SolarFlareSystem : NetworkBehaviour
 
     void CheckForSolarFlare()
     {
+        if (NightTimeManager.Instance?.Story == true) { nextCheckTime=Time.time+checkInterval; return; }
         nextCheckTime = Time.time + checkInterval;
         if (NightTimeManager.Instance?.WeatherReserved == true) return;
 
@@ -355,7 +356,7 @@ public class SolarFlareSystem : NetworkBehaviour
         if (DevPlay.WorldToolsAllowed && !IsFlareActive) TriggerSolarFlare();
     }
 
-    void TriggerSolarFlare()
+    internal void TriggerSolarFlare()
     {
         if (IsNetworkSessionActive() && !IsServer)
         {
@@ -771,7 +772,7 @@ public class SolarFlareSystem : NetworkBehaviour
         }
     }
 
-    void CompleteRepair()
+    internal void CompleteRepair()
     {
         if (IsNetworkSessionActive() && !IsServer)
         {

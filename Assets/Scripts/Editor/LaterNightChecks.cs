@@ -104,14 +104,14 @@ public static class LaterNightChecks
     {
         new NetworkSceneIdentityBuildCheck().OnPreprocessBuild(null);
         int checks=0;
-        foreach(int n in new[]{1,2,3,4,5,6}){
+        foreach(int n in new[]{1,2,3,4,5,6,7,8,9}){
             string path=n==1?"Assets/Scenes/Night1_MultiplayerTest.unity":$"Assets/Scenes/Night {n}.unity";
             var scene=EditorSceneManager.OpenScene(path);
             Assert(Components<BlindLungeMonster>(scene).Length==(n>=3?1:0),"Lunge restricted to nights three onward");checks++;
             Assert(PAScreecher.SupportsNight(scene.name)==(n>=3),"PA night gating");checks++;
             var monsters=Components<SandStalker>(scene);
             Assert(monsters.Count(m=>!m.burrow)==(n>=4?1:0)&&monsters.Count(m=>m.burrow)==(n>=5?1:0),"new monster scene gating");checks++;
-            if(n>=3){Assert(Components<NightTimeManager>(scene).Single().nextSceneName==(n==6?"":$"Night {n+1}"),"progression wiring");checks++;}
+            if(n>=3){Assert(Components<NightTimeManager>(scene).Single().nextSceneName==(n==9?"":$"Night {n+1}"),"progression wiring");checks++;}
             if(n>=4){Assert(RadarWearRules.Capacity(n)==12,"twelve scans");checks++;Assert(Mathf.Approximately(Components<PowerSystem>(scene).Single().outageChance,n==4?.23f:.26f),"outage tuning");checks++;}
             foreach(var monster in monsters){
                 var animator=monster.visual!=null?monster.visual.GetComponentInChildren<Animator>(true):null;
@@ -172,7 +172,7 @@ public static class LaterNightChecks
         AddMonster(false,Vector3.zero);AddMonster(true,new Vector3(80,0,0));
         new GameObject("Stalker checks",typeof(NetworkObject),typeof(StalkerNetworkTest));
         EditorSceneManager.SaveScene(scene,"Assets/_Project/Tests/StalkerNetworkTest.unity");AssetDatabase.SaveAssets();
-        var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=new[]{scene.path,"Assets/Scenes/Night1_MultiplayerTest.unity","Assets/Scenes/Night 2.unity","Assets/Scenes/Night 3.unity","Assets/Scenes/Night 4.unity","Assets/Scenes/Night 5.unity","Assets/Scenes/Night 6.unity","Assets/Scenes/MainMenu.unity"},target=BuildTarget.StandaloneWindows64,locationPathName="Logs/StalkerNetworkBuild/StalkerTest.exe",options=BuildOptions.Development});
+        var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=new[]{scene.path,"Assets/Scenes/Night1_MultiplayerTest.unity","Assets/Scenes/Night 2.unity","Assets/Scenes/Night 3.unity","Assets/Scenes/Night 4.unity","Assets/Scenes/Night 5.unity","Assets/Scenes/Night 6.unity","Assets/Scenes/Night 7.unity","Assets/Scenes/Night 8.unity","Assets/Scenes/Night 9.unity","Assets/Scenes/MainMenu.unity"},target=BuildTarget.StandaloneWindows64,locationPathName="Logs/StalkerNetworkBuild/StalkerTest.exe",options=BuildOptions.Development});
         if(report.summary.result!=BuildResult.Succeeded||report.summary.totalErrors!=0)throw new Exception("Fixture build failed");
     }
 }

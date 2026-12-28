@@ -214,6 +214,7 @@ public class PowerSystem : NetworkBehaviour
 
     void CheckForPowerOutage()
     {
+        if (NightTimeManager.Instance?.Story == true) return;
         if (MeteorStrike.SupportsScene(gameObject.scene.name) && !openingOutageApplied) return;
         if (IsNetworkSessionActive() && !IsServer)
         {

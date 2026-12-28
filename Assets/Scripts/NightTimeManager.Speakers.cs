@@ -29,7 +29,7 @@ public partial class NightTimeManager
             !securityConsole.AtAudioTerminal(crew.transform)) return;
 
         var position = securityConsole.SpeakerPosition(channel);
-        if (securityConsole.Drill == null || !securityConsole.Drill.TryPaySpeaker()) return;
+        if (!StorySpeaker(channel) && (securityConsole.Drill == null || !securityConsole.Drill.TryPaySpeaker())) return;
         nextSpeakerUse = Time.unscaledTime + SpeakerCooldown;
         var listener = BlindLungeMonster.Instance;
         if (listener != null && listener.gameObject.scene == gameObject.scene)

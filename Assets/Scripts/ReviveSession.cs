@@ -94,6 +94,15 @@ public sealed class ReviveSession : MonoBehaviour
             if (!dead.Contains(Current.Target) && (dead.Length > 0 || Current.Target != ulong.MaxValue)) Select(dead.Length == 0 ? ulong.MaxValue : dead[0]);
         }
     }
+    internal void GatherCrew()
+    {
+        if (!manager.IsServer) return;
+        foreach (ulong id in DeadPlayers())
+        {
+            Current=new ReviveSnapshot { Target=id, Active=true, EndsAt=manager.ServerTime.Time };
+            Complete();
+        }
+    }
     void Complete()
     {
         var progression = manager.GetComponent<NetworkLevelProgression>();

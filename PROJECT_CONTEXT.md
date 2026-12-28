@@ -1,5 +1,11 @@
 # RedSand project context
 
+## Nine-night campaign (2026-12-27)
+
+- See REDSAND_STORY.md for the night roster, both optional voice resource names, developer controls, ending timing and regression commands. This supersedes the earlier six-night schedule and permanent spectator rules for story mode.
+- NightTimeManager.Story owns the seeded shift record and chapter schedule. NightTimeManager.Checkpoint handles server validation, hatch crossings and the shared film clock. StoryPresentation, StoryWorld and StoryFilm render the route and ending locally. The original serialized monsters remain in the scenes for stable NGO identities. Custom Night retains its independent settings.
+- Night 9 stops at 08:00. Keep the voice slots empty until recordings are supplied. Replay the first-launch check with a fresh test profile, then verify the final cuts against the actual narration. An accelerated regression is not a full survival or difficulty playtest.
+
 ## Menu music and night-entry preparation (2026-11-15)
 
 - MainMenu loops `I fell like im falling.wav` at base volume 0.5. MusicVolume applies a separately saved Music Volume slider in menu and in-game settings; Game Volume remains the master listener gain.

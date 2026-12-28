@@ -7,6 +7,7 @@ public sealed class CustomNight : MonoBehaviour
     const string ClearsKey = "Campaign.ClearedNights.v1";
     const int AllNights = 31;
     static bool active, menu;
+    internal static bool Playing => active;
     static int blind = 10, crawler = 10, eye = 10, watcher = 10, rush = 10, screecher = 10;
     public static bool Unlocked => (PlayerPrefs.GetInt(ClearsKey) & AllNights) == AllNights;
 

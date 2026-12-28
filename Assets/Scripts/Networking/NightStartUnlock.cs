@@ -5,15 +5,22 @@ namespace Networking
     {
         const string Key="Campaign.Night4Cleared.v1";
         const string Choice="Campaign.StartingNight.v1";
-        public static bool IsUnlocked => PlayerPrefs.GetInt(Key,0)==1;
-        public static int SelectedNight => IsUnlocked ? Mathf.Clamp(PlayerPrefs.GetInt(Choice,1),1,3) : 1;
+        static int Limit => Mathf.Clamp(Mathf.Max(PlayerPrefs.GetInt("Campaign.Highest",1),PlayerPrefs.GetInt(Key,0)==1?3:1),1,9);
+        public static bool IsUnlocked => Limit > 1;
+        public static void Cleared(int chapter)
+        {
+            if (DevPlay.Active || chapter >= 9 || chapter < Limit) return;
+            PlayerPrefs.SetInt("Campaign.Highest",chapter+1);
+            PlayerPrefs.Save();
+        }
+        public static int SelectedNight => IsUnlocked ? Mathf.Clamp(PlayerPrefs.GetInt(Choice,1),1,Limit) : 1;
         public static string StartingScene => SelectedNight == 1 ? "Night1_MultiplayerTest" : $"Night {SelectedNight}";
         public static bool UnlocksOnClear(string scene) => scene == "Night 4";
 
         public static void Cycle()
         {
             if(!IsUnlocked)return;
-            PlayerPrefs.SetInt(Choice,SelectedNight % 3 + 1);
+            PlayerPrefs.SetInt(Choice,SelectedNight % Limit + 1);
             PlayerPrefs.Save();
         }
 
