@@ -33,7 +33,7 @@ internal sealed class StoryPresentation : MonoBehaviour
         var rt=shade.rectTransform;rt.SetParent(overlay.transform,false);
         rt.anchorMin=Vector2.zero;rt.anchorMax=Vector2.one;rt.offsetMin=rt.offsetMax=Vector2.zero;
         shade.color=Color.clear;shade.raycastTarget=false;
-        task=Label("Assignment",new Vector2(.5f,.915f),19);
+        task=Label("Assignment",new Vector2(.5f,.825f),19);
         marker=Label("Bearing",new Vector2(.5f,.5f),23);
         title=Label("Record",new Vector2(.5f,.23f),28);
         overlay.enabled=false;
@@ -75,8 +75,6 @@ internal sealed class StoryPresentation : MonoBehaviour
             if(Input.GetKeyDown(KeyCode.J)||Input.GetKeyDown(KeyCode.K))clock.Choose(Input.GetKeyDown(KeyCode.K));
         }
         if(clock.Chapter==7 && clock.Flag(8) && !clock.Flag(1)) Beacon(clock.SurveyPoint,"SURVEY");
-        if(clock.Chapter==4 && clock.ShiftSeconds>=240 && !clock.Flag(1))
-            task.text+="\nARCHIVE   /   "+(clock.Westbound?"E  →  W":"W  →  E");
     }
     void Beacon(Vector3 point,string name)
     {

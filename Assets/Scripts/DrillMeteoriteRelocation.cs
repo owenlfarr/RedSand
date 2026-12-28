@@ -131,26 +131,29 @@ public sealed partial class DrillSystem
         bool carried = state.Stage == DrillRelocationStage.Carried;
         for (int i = 0; i < portableColliders.Length; i++) if (portableColliders[i] != null) portableColliders[i].enabled = !carried && portableColliderFlags[i];
         if (state.Stage == DrillRelocationStage.Depleted) return;
-        portableBody.localScale = portableScale * (carried ? .45f : 1);
-        portableBody.rotation = Quaternion.Euler(0, state.Yaw, 0) * portableRotation;
         if (carried)
         {
+            if (fieldStand && fieldStand.gameObject.activeSelf)
+            {
+                if (drillBit)
+                {
+                    var mount=drillBit.parent;
+                    mount.SetParent(portableBody,true);
+                    mount.position=portableBody.position-Vector3.up*.74f;
+                }
+                fieldStand.gameObject.SetActive(false);
+            }
             var carrier = CarrierPlayer(state.Carrier);
-            portableBody.position = carrier != null ? carrier.transform.position + carrier.transform.forward * 1.6f + Vector3.up : state.Position + Vector3.up;
+            var yaw = Quaternion.Euler(0, carrier ? carrier.transform.eulerAngles.y : state.Yaw, 0);
+            var center = carrier ? carrier.transform.position + yaw * Vector3.forward * 1.35f : state.Position;
+            portableBody.localScale = portableScale * .29f;
+            portableBody.SetPositionAndRotation(center + Vector3.up * .68f + yaw * Vector3.right * .37f,
+                yaw * Quaternion.Euler(16, 180, 0) * portableRotation);
+            return;
         }
-        else
-        {
-            var bounds = BodyBounds();
-            portableBody.position += state.Position - new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
-        }
+        SetFieldStand(state);
     }
-    Bounds BodyBounds()
-    {
-        var bounds = new Bounds(portableBody.position, Vector3.zero); bool first = true;
-        foreach (var mesh in portableBody.GetComponentsInChildren<MeshRenderer>())
-            if (first) { bounds = mesh.bounds; first = false; } else bounds.Encapsulate(mesh.bounds);
-        return bounds;
-    }
+
     bool CanReachDrill(GameObject player)
     {
         if (!Alive(player) || !EnsurePortableDrill()) return false;
@@ -175,7 +178,7 @@ public sealed partial class DrillSystem
         float nearest = float.PositiveInfinity; ground = point;
         foreach (var hit in Physics.RaycastAll(point + Vector3.up * 3, Vector3.down, 12, ~0, QueryTriggerInteraction.Ignore))
         {
-            if (hit.transform.IsChildOf(portableBody) || (player != null && hit.transform.IsChildOf(player)) || hit.collider.gameObject.scene != gameObject.scene || hit.normal.y < .6f || hit.distance >= nearest) continue;
+            if (hit.transform.IsChildOf(portableBody) || hit.collider.GetComponentInParent<PlayerController>() || (player != null && hit.transform.IsChildOf(player)) || hit.collider.gameObject.scene != gameObject.scene || hit.normal.y < .6f || hit.distance >= nearest) continue;
             nearest = hit.distance; ground = hit.point;
         }
         return !float.IsPositiveInfinity(nearest);

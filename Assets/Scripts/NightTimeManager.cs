@@ -98,7 +98,7 @@ public partial class NightTimeManager : NetworkBehaviour
     {
         if (Story) StartStory();
         if (Story && (Chapter == 4 || Chapter == 9)) gameObject.AddComponent<HorizonWalker>();
-        if (Story ? Chapter == 5 : PAScreecher.SupportsNight(gameObject.scene.name))
+        if (Story ? Chapter >= 3 : PAScreecher.SupportsNight(gameObject.scene.name))
             CustomNight.ApplyScreecher(gameObject.AddComponent<PAScreecher>());
         CrewStressMonitor.Install();
         if (!IsNetworkSessionActive())
@@ -239,12 +239,12 @@ public partial class NightTimeManager : NetworkBehaviour
     {
         if (IsNetworkSessionActive() && !IsServer) return;
         if (IsNetworkSessionActive() && EndingTriggeredNetwork.Value) return;
-        if (Story && Chapter == 9) { BeginWalk(); return; }
+        if (Story && Chapter == 9 && !CanOfferCoinVote()) { BeginWalk(); return; }
         endingTriggered = true;
         if (IsNetworkSessionActive()) EndingTriggeredNetwork.Value = true;
-        if (Story) SaveNextShift();
+        if (Story && Chapter < 9) SaveNextShift();
 
-        if ((!Story || Chapter == 3 || Chapter == 6 || Chapter == 8) && NightTransition.IsNightScene(gameObject.scene.name) && CanOfferCoinVote())
+        if (NightTransition.IsNightScene(gameObject.scene.name) && CanOfferCoinVote())
         {
             StartCoroutine(RunCoinVote());
             return;

@@ -4,7 +4,7 @@ using Unity.Netcode;
 // Each observer evaluates the same atomic snapshot against the synchronized clock.
 [RequireComponent(typeof(PlayerController))]
 [DefaultExecutionOrder(100)]
-public class PlayerBodyAnimator : MonoBehaviour
+public partial class PlayerBodyAnimator : MonoBehaviour
 {
     public Animator bodyAnimator;
     public float animationDampTime=.1f;
@@ -16,6 +16,8 @@ public class PlayerBodyAnimator : MonoBehaviour
         if(bodyAnimator==null||bodyAnimator.transform==transform)return;
         if(visualRoot==bodyAnimator.transform)return;
         visualRoot=bodyAnimator.transform;visualRestRotation=visualRoot.localRotation;visualYaw=0;
+        BindLookRig();
+        if (rigReady) BindLamp();
     }
     void TurnModel(Vector2 move,bool suppressed){
         CacheVisualRoot();if(visualRoot==null)return;
@@ -23,10 +25,11 @@ public class PlayerBodyAnimator : MonoBehaviour
         // Rotate only the visual child: mouse heading, camera and network root stay independent.
         float target=suppressed?0:move.x*strafeTurnAngle;
         visualYaw=Mathf.MoveTowardsAngle(visualYaw,target,modelTurnSpeed*Time.deltaTime);
-        visualRoot.localRotation=Quaternion.AngleAxis(visualYaw,Vector3.up)*visualRestRotation;
+        UpdateLookHeading(move,suppressed);
+        visualRoot.localRotation=Quaternion.AngleAxis(visualYaw+bodyLag,Vector3.up)*visualRestRotation;
     }
     static readonly int Dance=Animator.StringToHash("dance");
-    void OnDisable(){if(visualRoot!=null)visualRoot.localRotation=visualRestRotation;visualYaw=0;}
+    void OnDisable(){ResetLook();if(visualRoot!=null)visualRoot.localRotation=visualRestRotation;visualRoot=null;visualYaw=0;}
     static readonly int X=Animator.StringToHash("velocityX"),Z=Animator.StringToHash("velocityZ"),Gait=Animator.StringToHash("gait"),JumpTime=Animator.StringToHash("jumpTime");
     static readonly int Locomotion=Animator.StringToHash("Base Layer.Locomotion"),Jump=Animator.StringToHash("Base Layer.Jump"),DanceState=Animator.StringToHash("Base Layer.Dance");
     PlayerController player;NetworkPlayerMovementState movement;
@@ -58,6 +61,8 @@ public class PlayerBodyAnimator : MonoBehaviour
         else if(jump!=jumping)bodyAnimator.CrossFadeInFixedTime(jump?Jump:Locomotion,jump?.06f:.1f,0);
         TurnModel(move,state.Suppressed);
         jumping=jump;
+        ApplyLook(state);
+        AimLamp();
         if (danceActive)
         {
             danceElapsed += Time.deltaTime;

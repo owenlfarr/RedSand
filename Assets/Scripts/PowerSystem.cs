@@ -90,11 +90,16 @@ public class PowerSystem : NetworkBehaviour
             Debug.LogError("PowerSystem: Player with tag 'Player' not found!");
         }
 
-        audioSource = GetComponent<AudioSource>();
-        if (audioSource == null && (powerOutSound != null || powerRestoreSound != null))
-        {
-            audioSource = gameObject.AddComponent<AudioSource>();
-        }
+        // This object hosts several systems. Never borrow a channel another
+        // effect can mute, spatialize or stop while the power is going down.
+        var cues = new GameObject("Power status audio");
+        cues.transform.SetParent(transform, false);
+        audioSource = cues.AddComponent<AudioSource>();
+        audioSource.playOnAwake = false;
+        audioSource.spatialBlend = 0f;
+        audioSource.priority = 20;
+        if (powerOutSound) powerOutSound.LoadAudioData();
+        if (powerRestoreSound) powerRestoreSound.LoadAudioData();
 
         nextOutageCheckTime = Time.time + outageCheckInterval;
         

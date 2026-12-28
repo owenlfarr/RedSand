@@ -4,33 +4,35 @@ using UnityEngine.SceneManagement;
 [ExecuteAlways]
 public sealed class MeteorGlow : MonoBehaviour
 {
-    static readonly System.Collections.Generic.List<Renderer> distantMeshes=new System.Collections.Generic.List<Renderer>();
-    static float nextMeshRefresh=-1;
-    public static float RequiredViewDistance(Vector3 eye){
-        // Also recognize authored spheres by their material, regardless of name.
-        if(Time.realtimeSinceStartup>=nextMeshRefresh){
-            nextMeshRefresh=Time.realtimeSinceStartup+1;distantMeshes.Clear();
-            foreach(var renderer in Resources.FindObjectsOfTypeAll<MeshRenderer>()){
-                if(!renderer.gameObject.scene.IsValid()||!renderer.gameObject.scene.isLoaded)continue;
-                foreach(var material in renderer.sharedMaterials)
-                    if(material!=null&&material.shader!=null&&material.shader.name=="RedSand/Burning Meteor"){distantMeshes.Add(renderer);break;}
+    // Authored meteors are bound in Loaded. Shower prefabs register as they spawn.
+    static readonly System.Collections.Generic.HashSet<MeteorGlow> active = new();
+    public static float RequiredViewDistance(Vector3 eye)
+    {
+        float distance = MeteorStrikeEffects.RequiredViewDistance(eye);
+        foreach (var glow in active)
+        {
+            foreach (var renderer in glow.meshes)
+            {
+                if (!renderer || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                var bounds = renderer.bounds;
+                distance = Mathf.Max(distance,Vector3.Distance(eye,bounds.center)+bounds.extents.magnitude+10);
             }
         }
-        float distance=0;
-        foreach(var renderer in distantMeshes){
-            if(renderer==null||!renderer.enabled||!renderer.gameObject.activeInHierarchy)continue;
-            var bounds=renderer.bounds;distance=Mathf.Max(distance,Vector3.Distance(eye,bounds.center)+bounds.extents.magnitude+10);
-        }
-        return Mathf.Max(distance, MeteorStrikeEffects.RequiredViewDistance(eye));
+        return distance;
     }
     public Material surfaceMaterial;
     public AudioClip flybyClip;
     Renderer[] meshes;
-    void OnEnable(){meshes=GetComponentsInChildren<Renderer>();}
+    void OnEnable()
+    {
+        meshes=GetComponentsInChildren<MeshRenderer>(true);
+        active.Add(this);
+    }
+    void OnDisable() => active.Remove(this);
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Initialize(){SceneManager.sceneLoaded-=Loaded;SceneManager.sceneLoaded+=Loaded;Loaded(SceneManager.GetActiveScene(),LoadSceneMode.Single);}
     static void Loaded(Scene scene,LoadSceneMode mode){
-        nextMeshRefresh=-1;
+        if (scene.name=="Night 7") MeteorStrike.PrepareAudio();
         if(!NightTransition.IsNightScene(scene.name))return;
         if(!MeteorStrike.SupportsScene(scene.name)){
             foreach(var root in scene.GetRootGameObjects())foreach(var candidate in root.GetComponentsInChildren<Transform>(true)){
@@ -56,5 +58,5 @@ public sealed class MeteorGlow : MonoBehaviour
         var instance=Instantiate(prefab);instance.name="Meteor";SceneManager.MoveGameObjectToScene(instance,scene);
         if(instance.GetComponent<MeteorStrike>()==null)instance.AddComponent<MeteorStrike>();
     }
-    public void ApplyMaterial(){meshes=GetComponentsInChildren<Renderer>();if(surfaceMaterial==null)return;foreach(var mesh in meshes){var materials=mesh.sharedMaterials;for(int i=0;i<materials.Length;i++)materials[i]=surfaceMaterial;mesh.sharedMaterials=materials;}}
+    public void ApplyMaterial(){meshes=GetComponentsInChildren<MeshRenderer>(true);if(surfaceMaterial==null)return;foreach(var mesh in meshes){var materials=mesh.sharedMaterials;for(int i=0;i<materials.Length;i++)materials[i]=surfaceMaterial;mesh.sharedMaterials=materials;}}
 }

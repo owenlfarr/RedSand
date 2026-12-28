@@ -37,7 +37,7 @@ public sealed class BlindLungeMonster : NetworkBehaviour
     readonly Dictionary<ulong,float> footsteps=new Dictionary<ulong,float>();
     readonly Dictionary<ulong,bool> grounded=new Dictionary<ulong,bool>();
     public const float SearchDuration=1f, SearchCooldown=2.5f;
-    public static bool SearchSucceeds(float roll)=>roll>=0&&roll<.1f;
+    public static bool SearchSucceeds(float roll)=>roll>=0&&roll<.25f;
     readonly Dictionary<ulong,float> nextSearch=new Dictionary<ulong,float>();
     sealed class GroundSearch {public float lastHold;public Vector3 aim;}
     readonly Dictionary<ulong,GroundSearch> groundSearches=new Dictionary<ulong,GroundSearch>();

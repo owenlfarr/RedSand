@@ -67,19 +67,19 @@ public class LockerInteractionNew : NetworkBehaviour
     private Transform currentLockerCameraTransform;
     private Transform playerTransform;
     private Transform playerCamera;
-    private Transform originalCameraParent;
-    private CharacterController playerController;
+    private static LockerInteractionNew localLocker;
+    private static int interactionFrame = -1;
+    internal static bool LocalPlayerHidden => localLocker && localLocker.isPlayerHidden;
+    internal static bool UsedInteraction => interactionFrame == Time.frameCount;
     private PlayerController playerControllerScript;
     private Camera cam;
     private Vector3 originalCameraLocalPosition;
     private Quaternion originalCameraLocalRotation;
-    private Vector3 originalCameraWorldPosition;
-    private Quaternion originalCameraWorldRotation;
     private float originalFOV;
-    private bool playerControllerWasEnabled;
     private AudioSource audioSource;
     private readonly Dictionary<Renderer, bool> rendererOriginalState = new Dictionary<Renderer, bool>();
-    private readonly Dictionary<ulong, bool> appliedHiddenClientIds = new Dictionary<ulong, bool>();
+    private readonly HashSet<ulong> appliedHiddenClientIds = new();
+    private readonly List<ulong> released = new(MaxNetworkedLockers);
     private readonly List<Transform> managedLockers = new List<Transform>();
 
     private const KeyCode INTERACTION_KEY = KeyCode.E;
@@ -164,28 +164,30 @@ public class LockerInteractionNew : NetworkBehaviour
         if (IsServer && IsSpawned) ReleaseInvalidOccupants();
         ApplyNetworkHiddenVisualState();
         RefreshLocalPlayerReference();
-        CheckPlayerProximity();
-
-        bool eKeyPressed = false;
-
+        if (!LocalPlayerHidden) CheckPlayerProximity();
+        if (PlayerSettingsUI.IsGameMenuOpen || NightTransition.BlocksGameplay) return;
 #if ENABLE_INPUT_SYSTEM
-        eKeyPressed = Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame;
+        if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame) Interact();
 #else
-        eKeyPressed = !PlayerSettingsUI.IsGameMenuOpen && Input.GetKeyDown(INTERACTION_KEY);
+        if (Input.GetKeyDown(INTERACTION_KEY)) Interact();
 #endif
+    }
 
-        if (isPlayerHidden && eKeyPressed)
+    // All four managers see the same keyboard. Only one may consume each press.
+    internal void Interact()
+    {
+        if (UsedInteraction || (IsNetworkSessionActive() && !IsSpawned)) return;
+        if (LocalPlayerHidden)
         {
-            Debug.Log($"<color=cyan>[Locker]</color> E key pressed while hidden - exiting locker!");
+            if (localLocker != this) return;
+            interactionFrame = Time.frameCount;
             RequestExitLocker();
             return;
         }
-
-        if (isPlayerNearLocker && eKeyPressed && !isPlayerHidden)
-        {
-            Debug.Log($"<color=cyan>[Locker]</color> E key accepted! Triggering interaction...");
-            RequestEnterLocker();
-        }
+        if (!isPlayerNearLocker || !playerControllerScript || !playerControllerScript.enabled ||
+            SCameraNightVisionInteraction.Viewing || playerTransform.GetComponent<OxygenSystem>()?.IsDead() == true) return;
+        interactionFrame = Time.frameCount;
+        RequestEnterLocker();
     }
 
     void CheckPlayerProximity()
@@ -286,7 +288,9 @@ public class LockerInteractionNew : NetworkBehaviour
 
     void EnterLockerLocal(int lockerIndex)
     {
-        Debug.Log("<color=cyan>[Locker]</color> Entering locker...");
+        // A repeated request before the first RPC arrives must never replace
+        // the saved pose with the locker view itself.
+        if (LocalPlayerHidden) return;
 
         RefreshLocalPlayerReference();
         RefreshManagedLockers();
@@ -309,9 +313,6 @@ public class LockerInteractionNew : NetworkBehaviour
 
         originalCameraLocalPosition = playerCamera.localPosition;
         originalCameraLocalRotation = playerCamera.localRotation;
-        originalCameraParent = playerCamera.parent;
-        originalCameraWorldPosition = playerCamera.position;
-        originalCameraWorldRotation = playerCamera.rotation;
 
         if (cam != null)
         {
@@ -319,24 +320,11 @@ public class LockerInteractionNew : NetworkBehaviour
             cam.fieldOfView = hideFOV;
         }
 
-        // Detach the view while hidden so PlayerController head bob/look updates
-        // cannot move it back to the player's current pose.
-        playerCamera.SetParent(null, true);
-        playerCamera.SetPositionAndRotation(
-            currentLockerCameraTransform.position,
+        // Keep the owned camera parented and the motor alive. Gate local input
+        // separately so leaving does not depend on re-enabling a disabled rig.
+        localLocker = this;
+        playerCamera.SetPositionAndRotation(currentLockerCameraTransform.position,
             currentLockerCameraTransform.rotation);
-
-        if (!IsNetworkSessionActive() && playerController != null)
-        {
-            playerController.enabled = false;
-        }
-
-        if (playerControllerScript != null)
-        {
-            playerControllerWasEnabled = playerControllerScript.enabled;
-            playerControllerScript.enabled = false;
-        }
-
         isPlayerHidden = true;
         SetPlayerVisualHidden(playerTransform, true);
 
@@ -396,7 +384,9 @@ public class LockerInteractionNew : NetworkBehaviour
 
     void RestoreExitedState()
     {
+        if (localLocker == this) localLocker = null;
         RestorePlayerFromLocker();
+        isPlayerNearLocker = false;
         isPlayerHidden = false;
         SetPlayerVisualHidden(playerTransform, false);
         currentLockerIndex = -1;
@@ -406,41 +396,14 @@ public class LockerInteractionNew : NetworkBehaviour
 
     void RestorePlayerFromLocker()
     {
-        RefreshLocalPlayerReference();
+        if (!playerCamera) return;
+        playerCamera.SetLocalPositionAndRotation(originalCameraLocalPosition,originalCameraLocalRotation);
+        if (cam) cam.fieldOfView = originalFOV;
+    }
 
-        if (playerCamera == null)
-        {
-            Debug.LogError("<color=red>[Locker]</color> Camera not found!");
-            return;
-        }
-
-        if (originalCameraParent != null)
-        {
-            playerCamera.SetParent(originalCameraParent, false);
-            playerCamera.localPosition = originalCameraLocalPosition;
-            playerCamera.localRotation = originalCameraLocalRotation;
-        }
-        else
-        {
-            playerCamera.SetPositionAndRotation(
-                originalCameraWorldPosition,
-                originalCameraWorldRotation);
-        }
-
-        if (cam != null)
-        {
-            cam.fieldOfView = originalFOV;
-        }
-
-        if (!IsNetworkSessionActive() && playerController != null)
-        {
-            playerController.enabled = true;
-        }
-
-        if (playerControllerScript != null && playerControllerWasEnabled)
-        {
-            playerControllerScript.enabled = true;
-        }
+    void OnDisable()
+    {
+        if (isPlayerHidden) RestoreExitedState();
     }
 
     [ServerRpc(RequireOwnership = false)]
@@ -479,6 +442,7 @@ public class LockerInteractionNew : NetworkBehaviour
             Vector3.Distance(player.position, managedLockers[lockerIndex].position) > interactionDistance)
             return;
 
+        if (IsClientHidden(clientId)) return;
         // Different locker objects have separate occupancy lists.
         foreach (var locker in FindObjectsOfType<LockerInteractionNew>())
             if (locker != this && locker.IsClientHidden(clientId)) return;
@@ -515,6 +479,9 @@ public class LockerInteractionNew : NetworkBehaviour
         int lockerIndex = GetLockerIndexForClient(clientId);
         if (lockerIndex < 0)
         {
+            // A stale local view may outlive server occupancy (death/revival).
+            // Do not unlock movement or disturb another occupant.
+            SendExitLockerToClient(clientId, false);
             return;
         }
 
@@ -534,7 +501,7 @@ public class LockerInteractionNew : NetworkBehaviour
         DoorOpenNetwork.Value = true;
         SetPlayerMovementEnabled(clientId, true);
 
-        SendExitLockerToClient(clientId, true);
+        SendExitLockerToClient(clientId, false);
     }
 
     private void SendExitLockerToClient(ulong clientId, bool killIfRush)
@@ -559,7 +526,7 @@ public class LockerInteractionNew : NetworkBehaviour
     [ClientRpc]
     private void ExitLockerClientRpc(bool killIfRush, ClientRpcParams clientRpcParams = default)
     {
-        ExitLockerLocal(true, killIfRush);
+        if (isPlayerHidden) ExitLockerLocal(true, killIfRush);
     }
 
     public bool IsPlayerHidden()
@@ -634,8 +601,8 @@ public class LockerInteractionNew : NetworkBehaviour
     {
         if (IsNetworkSessionActive() && NetworkManager.Singleton != null && NetworkManager.Singleton.LocalClient != null && NetworkManager.Singleton.LocalClient.PlayerObject != null)
         {
+            if (playerTransform == NetworkManager.Singleton.LocalClient.PlayerObject.transform && playerCamera) return;
             playerTransform = NetworkManager.Singleton.LocalClient.PlayerObject.transform;
-            playerController = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<CharacterController>();
             playerControllerScript = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<PlayerController>();
 
             if (playerControllerScript != null)
@@ -659,7 +626,6 @@ public class LockerInteractionNew : NetworkBehaviour
         if (player != null)
         {
             playerTransform = player.transform;
-            playerController = player.GetComponent<CharacterController>();
             playerControllerScript = player.GetComponent<PlayerController>();
 
             if (playerControllerScript != null)
@@ -686,44 +652,22 @@ public class LockerInteractionNew : NetworkBehaviour
             return;
         }
 
-        Dictionary<ulong, bool> currentlyHidden = new Dictionary<ulong, bool>();
-        for (int i = 0; i < MaxNetworkedLockers; i++)
+        released.Clear();
+        foreach (ulong id in appliedHiddenClientIds)
+            if (GetLockerIndexForClient(id) < 0) released.Add(id);
+        foreach (ulong id in released)
         {
-            ulong hiddenId = GetHiddenClientIdForLocker(i);
-            if (hiddenId != ulong.MaxValue)
-            {
-                currentlyHidden[hiddenId] = true;
-            }
+            SetPlayerVisualHidden(GetPlayerTransformByClientId(id), false);
+            appliedHiddenClientIds.Remove(id);
         }
-
-        List<ulong> previouslyHidden = new List<ulong>(appliedHiddenClientIds.Keys);
-        foreach (ulong clientId in previouslyHidden)
+        for (int i=0; i<MaxNetworkedLockers; i++)
         {
-            if (!currentlyHidden.ContainsKey(clientId))
-            {
-                Transform prev = GetPlayerTransformByClientId(clientId);
-                if (prev != null)
-                {
-                    SetPlayerVisualHidden(prev, false);
-                }
-
-                appliedHiddenClientIds.Remove(clientId);
-            }
-        }
-
-        foreach (ulong clientId in currentlyHidden.Keys)
-        {
-            if (appliedHiddenClientIds.ContainsKey(clientId))
-            {
-                continue;
-            }
-
-            Transform nowHidden = GetPlayerTransformByClientId(clientId);
-            if (nowHidden != null)
-            {
-                SetPlayerVisualHidden(nowHidden, true);
-                appliedHiddenClientIds[clientId] = true;
-            }
+            ulong id = GetHiddenClientIdForLocker(i);
+            if (id == ulong.MaxValue || appliedHiddenClientIds.Contains(id)) continue;
+            var hidden = GetPlayerTransformByClientId(id);
+            if (hidden == null) continue;
+            SetPlayerVisualHidden(hidden, true);
+            appliedHiddenClientIds.Add(id);
         }
     }
 
@@ -754,6 +698,7 @@ public class LockerInteractionNew : NetworkBehaviour
             if (player != null && (!player.TryGetComponent<NetworkOxygenState>(out var oxygen) || !oxygen.IsDead.Value))
                 continue;
             SetHiddenClientIdForLocker(i, ulong.MaxValue);
+            if (player && NetworkManager.ConnectedClients.ContainsKey(id)) SendExitLockerToClient(id, false);
             changed = true;
         }
         if (changed)
@@ -796,6 +741,8 @@ public class LockerInteractionNew : NetworkBehaviour
 
     void RefreshManagedLockers()
     {
+        // Scene lockers are static. Rebuild only if a cached transform was removed.
+        if (managedLockers.Count > 0 && !managedLockers.Contains(null)) return;
         managedLockers.Clear();
 
         LockerInteractionNew[] lockerManagers = FindObjectsOfType<LockerInteractionNew>(true);

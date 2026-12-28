@@ -31,6 +31,17 @@ public class SCameraNightVisionInteraction : MonoBehaviour
     TMP_Text heading, signal, controls;
     float nextFrame;
     bool lastFailure;
+    const int NorthChannel=3; // CAM 04, North approach on both campaign maps.
+    const float SaveSeconds=1.25f;
+    float trackHold;
+    bool presetLoaded;
+    Image trackPanel, contact, saveMeter;
+    TMP_Text trackState, trackAction;
+    internal Transform ConsolePoint => interactionTarget ? interactionTarget : transform;
+    internal bool CanSaveTrack(Transform crew,int index) =>
+        index==NorthChannel && stations.Length>index && !clock.CameraFailed(index) &&
+        Vector3.Distance(crew.position,ConsolePoint.position)<=interactionDistance;
+    bool NorthFeed => clock && clock.NorthWatch && channel==NorthChannel && !Failed;
     void Start()
     {
         clock = FindFirstObjectByType<NightTimeManager>();
@@ -95,7 +106,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
             nightVisionLight.color = new Color(.70f,.94f,.77f);
             nightVisionLight.enabled = false;
         }
-        SelectChannel(0);
+        SelectChannel(clock && clock.NorthWatch ? NorthChannel : 0);
     }
     internal bool Infrared => infrared && !Failed;
     void BindWorldScreens()
@@ -143,6 +154,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
     {
         if (viewing) Viewing = false;
         viewing = false;
+        trackHold=0;
         if (display != null) display.gameObject.SetActive(false);
         hint = null;
         if (interactionPromptText != null) interactionPromptText.gameObject.SetActive(false);
@@ -155,7 +167,13 @@ public class SCameraNightVisionInteraction : MonoBehaviour
             player = net.LocalClient?.PlayerObject?.GetComponent<PlayerController>();
         else if (player == null) player = FindFirstObjectByType<PlayerController>();
         stationCamera.cullingMask = Failed ? 0 : originalMask;
-        if (player == null || player.GetComponent<OxygenSystem>()?.IsDead() == true ||
+        if (!presetLoaded && clock && clock.Record.seed!=0 && clock.Chapter==5 && clock.TrackSaved)
+        {
+            speakerChannel=clock.Sector;
+            presetLoaded=true;
+        }
+        if (LockerInteractionNew.LocalPlayerHidden || LockerInteractionNew.UsedInteraction ||
+            player == null || player.GetComponent<OxygenSystem>()?.IsDead() == true ||
             NightTransition.BlocksGameplay || PlayerSettingsUI.IsGameMenuOpen) { Leave(); return; }
         hint = null;
         bool atConsole = Vector3.Distance(player.transform.position, interactionTarget != null ? interactionTarget.position : transform.position) <= interactionDistance;
@@ -164,14 +182,18 @@ public class SCameraNightVisionInteraction : MonoBehaviour
             if (!atConsole || Input.GetKeyDown(interactionKey)) { Leave(); return; }
             if (Input.GetMouseButtonDown(0)) SelectChannel(channel+1);
             if (Input.GetMouseButtonDown(1)) SelectChannel(channel-1);
-            if (Input.GetKeyDown(KeyCode.N)) infrared = !infrared;
+            if (Input.GetKeyDown(KeyCode.N)) { infrared = !infrared; nextFrame = 0; }
+            UpdateRecorder(Input.GetKey(KeyCode.F));
         }
         else if (atConsole)
         {
-            hint = "[E] VIEW CAMERAS";
+            hint = clock && clock.NorthWatch && !clock.TrackSaved
+                ? (clock.TrackAge<0 ? "[E] CAM 04   /   NORTH WATCH AT 01:00" : "[E] CAM 04   /   REVIEW MOTION")
+                : "[E] VIEW CAMERAS";
             if (AtAudioTerminal(player.transform)) UpdateAudioTerminal();
             if (Input.GetKeyDown(interactionKey))
             {
+                if (clock && clock.NorthWatch && !clock.TrackSaved) SelectChannel(NorthChannel);
                 viewing = Viewing = true;
                 nextFrame = 0f;
                 hint = null;
@@ -194,17 +216,31 @@ public class SCameraNightVisionInteraction : MonoBehaviour
             interactionPromptText.text = hint;
         }
     }
+    bool HasAudience()
+    {
+        if (viewing) return true;
+        foreach (var binding in screenBindings)
+            if (binding.Renderer && binding.Renderer.isVisible) return true;
+        foreach (var image in imageBindings)
+            if (image && image.isActiveAndEnabled && !image.canvasRenderer.cull) return true;
+        return false;
+    }
+
     void LateUpdate()
     {
-        if (feed == null || stationCamera == null) return;
+        if (feed == null || stationCamera == null || !HasAudience()) return;
         bool failed = Failed;
         if (Time.unscaledTime >= nextFrame || failed != lastFailure)
         {
             var lens = stations[channel].lens;
             if (lens == null) return;
-            // Move the capture just beyond the camera housing and aim toward the ground.
-        stationCamera.transform.SetPositionAndRotation(lens.position + lens.forward * .35f,
-            lens.rotation * Quaternion.Euler(7f,0f,0f));
+            var origin=lens.position+lens.forward*.35f;
+            bool crossing=NorthFeed && clock.TrackAge>=0 && clock.TrackAge<HorizonWalker.Duration;
+            stationCamera.fieldOfView=crossing ? 57 : 72;
+            stationCamera.farClipPlane=crossing ? Mathf.Max(120f,HorizonWalker.RequiredViewDistance(origin)) : 120f;
+            stationCamera.transform.SetPositionAndRotation(origin, crossing
+                ? Quaternion.LookRotation(clock.TrackCenter-origin)
+                : lens.rotation*Quaternion.Euler(7f,0f,0f));
             stationCamera.cullingMask = failed ? 0 : originalMask;
             if (!feed.IsCreated()) feed.Create();
             if (nightVisionLight != null)
@@ -229,9 +265,10 @@ public class SCameraNightVisionInteraction : MonoBehaviour
                 if (nightVisionLight != null) nightVisionLight.enabled = false;
             }
             lastFailure = failed;
-            nextFrame = Time.unscaledTime + 1f / 18f;
+            nextFrame = Time.unscaledTime + 1f / (viewing ? 18f : 10f);
         }
         if (!viewing) return;
+        if (trackPanel) DrawRecorder();
         picture.enabled = !failed;
         signal.enabled = failed;
         heading.text = $"PERIMETER   /   CAM {channel+1:00}     {stations[channel].sector.ToUpperInvariant()}       {(failed ? "OFFLINE" : "LIVE")}      {clock?.CurrentHour:00}:{clock?.CurrentMinute:00}";
@@ -293,8 +330,77 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         signal = Label(backing.transform,"Signal"); Stretch(signal.rectTransform,.2f,.8f);
         signal.text = "SIGNAL LOST\nService the exterior camera";
         controls = Label(backing.transform,"Controls"); Stretch(controls.rectTransform,0,.08f);
+        if (clock && clock.NorthWatch) BuildRecorder();
         display.gameObject.SetActive(false);
     }
+
+    void BuildRecorder()
+    {
+        // A tape strip inside the north camera picture, never on the player's HUD.
+        Image Bar(Transform parent,string id,float x,float y,float width,float height,Color color)
+        {
+            var bar=new GameObject(id,typeof(RectTransform),typeof(Image)).GetComponent<Image>();
+            var r=bar.rectTransform;
+            r.SetParent(parent,false);
+            r.anchorMin=new Vector2(x,y); r.anchorMax=new Vector2(x+width,y+height);
+            r.offsetMin=r.offsetMax=Vector2.zero;
+            bar.raycastTarget=false; bar.color=color;
+            return bar;
+        }
+        var mint=new Color32(137,231,189,255);
+        var dim=new Color32(70,109,96,255);
+        trackPanel=Bar(picture.transform,"Motion recorder",.028f,.036f,.944f,.15f,new Color32(5,17,16,242));
+        var strip=trackPanel.transform;
+        Bar(strip,"Scale",.04f,.29f,.92f,.013f,dim);
+        for(int i=0;i<=40;i++)
+            Bar(strip,"Tick",.04f+.023f*i,.29f,.001f,i%5==0?.12f:.055f,dim);
+        contact=Bar(strip,"Return",.04f,.21f,.005f,.24f,mint);
+        saveMeter=Bar(strip,"Write",0,0,0,.034f,mint);
+        trackState=Label(strip,"Recorder state");
+        trackAction=Label(strip,"Routing");
+        Stretch(trackState.rectTransform,.43f,.98f);
+        Stretch(trackAction.rectTransform,.43f,.98f);
+        trackState.rectTransform.offsetMin=new Vector2(28,0);
+        trackAction.rectTransform.offsetMax=new Vector2(-28,0);
+        trackState.alignment=TextAlignmentOptions.Left;
+        trackAction.alignment=TextAlignmentOptions.Right;
+        trackState.color=mint;
+        trackAction.color=new Color32(239,194,124,255);
+    }
+
+    void UpdateRecorder(bool held)
+    {
+        if (!viewing || !NorthFeed || !held || DevPlay.MenuOpen || !clock.TrackAvailable)
+        { trackHold=0; return; }
+        float before=trackHold;
+        trackHold=Mathf.Min(SaveSeconds,trackHold+Time.unscaledDeltaTime);
+        if (before<SaveSeconds && trackHold>=SaveSeconds) clock.SaveNorthTrack(channel);
+    }
+
+    void DrawRecorder()
+    {
+        trackPanel.gameObject.SetActive(NorthFeed);
+        if (!NorthFeed) return;
+        float age=clock.TrackAge;
+        bool saved=clock.TrackSaved;
+        bool archive=age>=HorizonWalker.Duration;
+        float position=archive ? Mathf.Repeat((age-HorizonWalker.Duration)/6f,1f)
+            : Mathf.Clamp01(age/HorizonWalker.Duration);
+        if (clock.Westbound) position=1-position;
+        contact.enabled=age>=0;
+        var r=contact.rectTransform;
+        float x=.04f+.92f*position;
+        r.anchorMin=new Vector2(x-.0025f,.21f); r.anchorMax=new Vector2(x+.0025f,.45f);
+        saveMeter.rectTransform.anchorMax=new Vector2(saved ? 1 : trackHold/SaveSeconds,.034f);
+        string direction=clock.Westbound ? "WESTBOUND" : "EASTBOUND";
+        trackState.text=age<0 ? "01:00   /   NORTH RIDGE WATCH" : age<6 ? "MOTION   /   ACQUIRING" :
+            (archive ? "REPLAY   /   " : "TRACK   /   ")+direction;
+        trackAction.text=saved ? $"SPEAKER {clock.Sector+1:00}   /   EXTRA PULSE READY FOR NEXT SHIFT" :
+            age<6 ? "Save motion for an extra decoy next shift" :
+            !clock.TrackAvailable ? "RECORDER INTERRUPTED" :
+            trackHold>0 ? "SAVING TRACK" : $"HOLD F   /   SAVE DECOY ROUTE   /   SPK {clock.Sector+1:00}";
+    }
+
     void OnDestroy()
     {
         if (display != null) Destroy(display.gameObject);
@@ -335,6 +441,8 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         bool funded = free || Drill != null && Drill.Current.Gold > 0;
         if (ready && funded && Input.GetKeyDown(KeyCode.G)) clock?.RequestSpeaker(speakerChannel, player);
         string status = !ready ? "COOLDOWN" : free ? "[G] SURVEY PULSE" : funded ? "[G] PLAY FOR 1 GOLD" : "NEEDS 1 GOLD";
+        if (clock && clock.TrackReserve && speakerChannel==clock.Sector)
+            status=ready && free ? "[G] FREE PULSE  /  CAM 04" : status+"  /  CAM 04";
         hint += $"\nSPEAKER {speakerChannel + 1:00} / {stations[speakerChannel].sector}    [ / ] SELECT    {status}";
     }
 

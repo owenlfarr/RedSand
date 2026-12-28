@@ -166,6 +166,14 @@ public sealed class EyeMonster : NetworkBehaviour
         }
         State.Value=localMode; Position.Value=transform.position; Yaw.Value=transform.eulerAngles.y;
     }
+    Vector3 surveyPoint;
+    float investigateUntil;
+    internal void InvestigateSurvey(Vector3 point)
+    {
+        surveyPoint=point;
+        investigateUntil=Time.time+45f;
+    }
+
     void TickMovement(Transform target,bool watched)
     {
         movedThisFrame = false;
@@ -173,7 +181,9 @@ public sealed class EyeMonster : NetworkBehaviour
         bool chase=target!=null && Vector3.Distance(transform.position,target.position)<=chaseRange;
         localMode=(int)(chase?Mode.Chasing:Mode.Roaming);
         if(!chase && (Time.time>nextDestination || Vector3.ProjectOnPlane(destination-transform.position,Vector3.up).sqrMagnitude<4f))PickDestination();
-        Vector3 direction=(chase?target.position:destination)-transform.position; direction.y=0;
+        if (chase || (surveyPoint-transform.position).sqrMagnitude<16f) investigateUntil=0;
+        Vector3 goal=chase ? target.position : Time.time<investigateUntil ? surveyPoint : destination;
+        Vector3 direction=goal-transform.position; direction.y=0;
         if(direction.sqrMagnitude>0.01f)transform.rotation=Quaternion.LookRotation(direction);
         gravity=motor.isGrounded?-2f:Mathf.Max(gravity-30f*Time.deltaTime,-50f);
         Vector3 previous = transform.position;

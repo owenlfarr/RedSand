@@ -32,7 +32,7 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
         if(view==null||!NightTransition.IsNightScene(SceneManager.GetActiveScene().name))return;
         // The meteor's full bounds must survive geometry clipping before fog runs.
         // The original 150m plane otherwise slices it like an invisible wall.
-        view.farClipPlane=Mathf.Max(authoredFarClip,MeteorGlow.RequiredViewDistance(view.transform.position),HorizonWalker.RequiredViewDistance(view.transform.position));
+        view.farClipPlane=Mathf.Max(authoredFarClip,Mathf.Max(MeteorGlow.RequiredViewDistance(view.transform.position),HorizonWalker.RequiredViewDistance(view.transform.position)));
     }
 
     // The visibility mask is geometric camera space. Fog must run before lens
@@ -61,8 +61,11 @@ public sealed class OpaqueDistanceFog : MonoBehaviour
         material.SetFloat("_FogEnd", Mathf.Max(start + 1f, Mathf.Lerp(lateNight ? 80f : fogEnd, 33f, dust)));
         material.SetColor("_FogColor", Color.black);
         material.SetFloat("_DustDensity", dust);
-        material.SetFloat("_NightHaze", lateNight ? 1f : 0f);
-        if (MeteorGlow.RequiredViewDistance(view.transform.position) <= 0 && HorizonWalker.RequiredViewDistance(view.transform.position) <= 0)
+        // Burning rocks and particles now draw after opaque fog with the original
+        // depth buffer. Only the Walker needs a second scene pass at runtime.
+        // The edit-mode preview invokes this effect after the complete camera.
+        if (HorizonWalker.RequiredViewDistance(view.transform.position) <= 0 &&
+            (Application.isPlaying || MeteorGlow.RequiredViewDistance(view.transform.position) <= 0))
         {
             material.SetTexture("_MeteorTex", Texture2D.blackTexture);
             Graphics.Blit(source,destination,material);

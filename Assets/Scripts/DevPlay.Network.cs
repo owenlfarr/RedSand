@@ -109,7 +109,7 @@ public sealed partial class DevPlay
         {
             writer.WriteValueSafe(networkTest); writer.WriteValueSafe(devPlayers.Count);
             foreach (var pair in devPlayers) { writer.WriteValueSafe(pair.Key); writer.WriteValueSafe(pair.Value); }
-            registeredManager.CustomMessagingManager.SendNamedMessageToAll(StateMessage, writer, NetworkDelivery.ReliableSequenced);
+            registeredManager.CustomMessagingManager?.SendNamedMessageToAll(StateMessage, writer, NetworkDelivery.ReliableSequenced);
         }
     }
     void ReceiveState(ulong sender, FastBufferReader reader)

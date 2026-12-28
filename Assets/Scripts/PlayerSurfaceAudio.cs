@@ -11,6 +11,8 @@ public sealed class PlayerSurfaceAudio : MonoBehaviour
     public const float WalkStepDistance=2.6f,RunStepDistance=3.6f;
     PlayerController player;NetworkPlayerMovementState movement;OxygenSystem oxygen;
     AudioSource bunkerSource,surfaceSource;
+    CharacterController motor;
+    readonly RaycastHit[] floorHits=new RaycastHit[12];
     public FootstepSurfaceKind LastSurface {get;private set;}
     static AudioClip[] bunkerSteps,surfaceSteps,metalSteps;static AudioClip bunkerJump,surfaceJump,bunkerLand,surfaceLand;
     Vector3 previous;float distance,nextStep;uint sequence;double landed;
@@ -23,6 +25,7 @@ public sealed class PlayerSurfaceAudio : MonoBehaviour
     public AudioSource SurfaceSource=>surfaceSource;
     void Awake(){
         player=GetComponent<PlayerController>();movement=GetComponent<NetworkPlayerMovementState>();oxygen=GetComponent<OxygenSystem>();
+        motor=GetComponent<CharacterController>();
         LoadClips();bunkerSource=CreateSource("Bunker boot sounds",true);surfaceSource=CreateSource("Surface boot sounds",false);
     }
     static void LoadClips(){
@@ -54,17 +57,25 @@ public sealed class PlayerSurfaceAudio : MonoBehaviour
             if(suppressed){bunkerSource.Stop();surfaceSource.Stop();}
             initialized=true;wasSuppressed=suppressed;return;
         }
-        LastSurface=DetectSurface();
+        LastSurface=DetectSurface(out bool closeToFloor);
         bool bunker=LastSurface!=FootstepSurfaceKind.Sand;
         if(snapshot.JumpSequence!=sequence){
-            sequence=snapshot.JumpSequence;distance=0;
+            sequence=snapshot.JumpSequence;
+            if(snapshot.Takeoff)distance=0;
             if(snapshot.Takeoff&&now-snapshot.JumpedAt<.5){Play(bunker,bunker?bunkerJump:surfaceJump,.65f,sequence);JumpCount++;}
         }
         if(snapshot.LandedAt>landed){
-            landed=snapshot.LandedAt;distance=0;nextStep=Time.unscaledTime+.2f;
-            if(landed>0&&now-landed<.5){Play(bunker,bunker?bunkerLand:surfaceLand,1,sequence+1);LandingCount++;}
+            landed=snapshot.LandedAt;
+            // The motor can alternate between contact and a short fall on a
+            // descent. Don't restart the stride or play a landing on every dip.
+            if(snapshot.Takeoff || landed-snapshot.JumpedAt>=.32)
+            {
+                distance=0;nextStep=Time.unscaledTime+.2f;
+                if(landed>0&&now-landed<.5){Play(bunker,bunker?bunkerLand:surfaceLand,1,sequence+1);LandingCount++;}
+            }
         }
-        if(snapshot.Airborne||snapshot.Move.sqrMagnitude<.01f||delta.sqrMagnitude>16){distance=0;return;}
+        if(snapshot.Move.sqrMagnitude<.01f||delta.sqrMagnitude>16){distance=0;return;}
+        if(snapshot.Airborne && (snapshot.Takeoff || !closeToFloor || now-snapshot.JumpedAt>=.32))return;
         distance+=delta.magnitude;
         float stride=snapshot.Sprint?RunStepDistance:WalkStepDistance;
         if(distance<stride||Time.unscaledTime<nextStep)return;
@@ -72,16 +83,18 @@ public sealed class PlayerSurfaceAudio : MonoBehaviour
         var bank=LastSurface==FootstepSurfaceKind.Metal && metalSteps[0]!=null ? metalSteps : bunker?bunkerSteps:surfaceSteps;uint variation=(uint)(StepCount+(movement!=null&&movement.IsSpawned?(int)movement.OwnerClientId:0));
         Play(bunker,bank[variation%(uint)bank.Length],snapshot.Sprint?1:.75f,variation);StepCount++;
     }
-    FootstepSurfaceKind DetectSurface()
+    FootstepSurfaceKind DetectSurface(out bool closeToFloor)
     {
-        var motor=GetComponent<CharacterController>();
         Vector3 feet=motor!=null?transform.TransformPoint(motor.center-Vector3.up*motor.height*.5f):transform.position;
         RaycastHit? nearest=null;
-        foreach(var hit in Physics.RaycastAll(feet+Vector3.up*.35f,Vector3.down,1.1f,~0,QueryTriggerInteraction.Ignore))
+        int count=Physics.RaycastNonAlloc(feet+Vector3.up*.35f,Vector3.down,floorHits,1.1f,~0,QueryTriggerInteraction.Ignore);
+        for(int i=0;i<count;i++)
         {
+            var hit=floorHits[i];
             if(hit.collider.transform.IsChildOf(transform)||hit.collider.GetComponentInParent<PlayerController>()!=null)continue;
             if(!nearest.HasValue||hit.distance<nearest.Value.distance)nearest=hit;
         }
+        closeToFloor=nearest.HasValue && nearest.Value.normal.y>.45f;
         bool bunker=oxygen!=null&&(oxygen.IsInBunker()||oxygen.IsInsideBunkerZone());
         return ClassifySurface(nearest?.collider,bunker);
     }
@@ -102,6 +115,9 @@ public sealed class PlayerSurfaceAudio : MonoBehaviour
     void Play(bool bunker,AudioClip clip,float volume,uint variation){
         if(clip==null)return;
         LastWasBunker=bunker;var source=bunker?bunkerSource:surfaceSource;
+        // The owner hears the same boot gain at any look angle. Other crew
+        // still localize footsteps at the astronaut's feet.
+        source.spatialBlend=movement && movement.IsSpawned && !movement.IsOwner ? 1 : 0;
         source.pitch=.99f+(variation%3)*.01f;source.PlayOneShot(clip,volume);
     }
     void OnDisable(){if(bunkerSource!=null)bunkerSource.Stop();if(surfaceSource!=null)surfaceSource.Stop();initialized=false;wasSuppressed=true;}

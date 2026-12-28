@@ -71,7 +71,11 @@ public sealed class CrewStressMonitor : MonoBehaviour
             Label(rect, "SURFACE CREW // STRESS MONITOR", new Vector2(0, 230), new Vector2(1080, 65), 38);
             var display = Label(rect, "WAITING FOR CREW TELEMETRY", new Vector2(0, 5), new Vector2(1080, 330), 38);
             display.name = "Reading"; displays.Add(display);
-            Label(rect, "1/3 NEARBY   /   2/3 CLOSE   /   3/3 CHASED", new Vector2(0, -245), new Vector2(1080, 50), 24);
+            // Keep each reading clear of the physical switch at the bottom center.
+            var keySize = new Vector2(350, 60);
+            Label(rect, "<color=#FFE28A>1/3  NEARBY</color>", new Vector2(-365, -207), keySize, 39);
+            Label(rect, "<color=#FFAA44>2/3  CLOSE</color>", new Vector2(0, -207), keySize, 39);
+            Label(rect, "<color=#FF5555>3/3  CHASED</color>", new Vector2(365, -207), keySize, 39);
         }
     }
 
@@ -82,7 +86,13 @@ public sealed class CrewStressMonitor : MonoBehaviour
         var text = obj.GetComponent<TextMeshProUGUI>();
         text.font = TMP_Settings.defaultFontAsset;
         text.rectTransform.anchoredPosition = position; text.rectTransform.sizeDelta = size;
-        text.text = value; text.fontSize = fontSize; text.alignment = TextAlignmentOptions.Center;
+        text.text = value;
+        text.alignment = TextAlignmentOptions.Center;
+        text.textWrappingMode = TextWrappingModes.NoWrap;
+        text.enableAutoSizing = true;
+        text.fontSizeMin = 18;
+        text.fontSizeMax = text.fontSize = fontSize;
+        text.overflowMode = TextOverflowModes.Ellipsis;
         text.color = new Color(.7f, .92f, .89f); text.raycastTarget = false;
         return text;
     }
@@ -149,7 +159,7 @@ public sealed class CrewStressMonitor : MonoBehaviour
             // Plain player names cannot inject TMP markup or overflow the network snapshot.
             name = name.Replace("<", "").Replace(">", "").Replace("\n", " ").Replace("\r", " ");
             if (name.Length > 24) name = name.Substring(0, 24);
-            if (result.Length > 0) result.Append("\n\n");
+            if (result.Length > 0) result.Append("\n");
             string color = stress == 3 ? "FF5555" : stress == 2 ? "FFAA44" : stress == 1 ? "FFE28A" : "8AE0B1";
             result.Append(name).Append("  <color=#").Append(color).Append('>')
                 .Append(stress == 0 ? "CALM 0/3" : "STRESSED " + stress + "/3").Append("</color>");
@@ -163,7 +173,9 @@ public sealed class CrewStressMonitor : MonoBehaviour
             1 => "MARS   /   HABITABILITY SURVEY   /   04 ASSIGNED",
             2 => "CUSTODY TAGS   04   /   PERSONAL CHANNELS LOCKED",
             3 => "CORE 01   /   ORGANICS ABOVE BASELINE",
-            4 => "EPHEMERIS ERROR   /   MANUAL BEARING REQUIRED",
+            4 when clock.TrackSaved => $"CAM 04   /   TRACK SENT TO SPEAKER {clock.Sector+1:00}",
+            4 when clock.TrackAge>=0 => "CAM 04   /   MOTION ON NORTH RIDGE   /   CHECK FEED",
+            4 => "CAM 04   /   NORTH RIDGE   /   MOTION EXPECTED 01:00",
             5 => "ARCHIVED SUIT IDS   /   07 OFFLINE",
             6 => "SOLAR YIELD   /   BELOW MARS REFERENCE",
             7 => "PRIOR CLAIM   /   INTAKE DATE SEALED",
