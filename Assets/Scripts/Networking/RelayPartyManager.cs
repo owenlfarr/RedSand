@@ -481,6 +481,10 @@ namespace Networking
                 nm = NetworkManager.Singleton;
             }
 
+            // A party can restart without restarting its NetworkManager.
+            // Night-to-night transfers use NetworkLevelProgression instead.
+            var inventory=nm.GetComponent<DrillSessionStockpile>();
+            if (inventory) inventory.Materials=default;
             if (!LoadMultiplayerSceneOnServer(nm))
             {
                 return;
@@ -659,6 +663,7 @@ namespace Networking
             }
 
             returningToLobbyAfterWipe = true;
+            if (nm.TryGetComponent<DrillSessionStockpile>(out var inventory)) inventory.Materials = default;
             matchStarted = true;
             statusText = "Returning crew to lobby...";
 

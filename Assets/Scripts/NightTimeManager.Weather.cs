@@ -142,7 +142,7 @@ public partial class NightTimeManager
         var kind = scheduled != NightWeather.None ? scheduled : (NightWeather)UnityEngine.Random.Range(1, 6);
         if (!BunkerTablet.TryGetMapBounds(gameObject.scene, out var min, out var max)) return;
         Vector3 start = new Vector3(UnityEngine.Random.Range(min.x, max.x), 0, UnityEngine.Random.Range(min.y, max.y));
-        Vector3 focus = start;
+        Vector3 focus = StoryWorld.Home;
         int exposedCount = 0;
         foreach (var player in FindObjectsByType<PlayerController>(FindObjectsSortMode.None))
         {
@@ -150,9 +150,9 @@ public partial class NightTimeManager
                 UnityEngine.Random.Range(0, ++exposedCount) == 0)
                 focus = player.transform.position;
         }
-        if ((kind == NightWeather.Tornado || kind == NightWeather.MeteorShower) && exposedCount > 0 && UnityEngine.Random.value < .5f)
+        if (kind == NightWeather.MeteorShower)
         {
-            var offset = UnityEngine.Random.insideUnitCircle * 70f;
+            var offset = UnityEngine.Random.insideUnitCircle * 28f;
             start = new Vector3(Mathf.Clamp(focus.x + offset.x, min.x, max.x), 0,
                 Mathf.Clamp(focus.z + offset.y, min.y, max.y));
         }
@@ -166,14 +166,18 @@ public partial class NightTimeManager
         }
         else if (kind == NightWeather.DustFront)
         {
-            Vector3 center = new Vector3((min.x + max.x) * .5f, 0, (min.y + max.y) * .5f);
-            float reach = .5f * (Mathf.Abs(axis.x) * (max.x - min.x) + Mathf.Abs(axis.z) * (max.y - min.y)) + 50f;
+            Vector3 center = focus;
+            const float reach = 110f;
             start = center - axis * reach;
             end = center + axis * reach;
         }
         else if (kind == NightWeather.Tornado)
         {
-            end = start + axis * 140f;
+            var middle = focus + Vector3.Cross(axis,Vector3.up) * UnityEngine.Random.Range(-18f,18f);
+            start = middle - axis * 55f;
+            start.x = Mathf.Clamp(start.x, min.x, max.x);
+            start.z = Mathf.Clamp(start.z, min.y, max.y);
+            end = middle + axis * 55f;
             end.x = Mathf.Clamp(end.x, min.x, max.x);
             end.z = Mathf.Clamp(end.z, min.y, max.y);
         }

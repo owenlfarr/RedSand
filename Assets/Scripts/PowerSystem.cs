@@ -47,6 +47,14 @@ public class PowerSystem : NetworkBehaviour
     private Transform playerTransform;
     private bool isPlayerNearPowerBox = false;
     private AudioSource audioSource;
+    static AudioClip tripTone;
+
+    void PlayBreakerTrip()
+    {
+        if (!audioSource) return;
+        if (tripTone) audioSource.PlayOneShot(tripTone);
+        if (powerOutSound) audioSource.PlayOneShot(powerOutSound);
+    }
     private int consecutiveSafeChecks;
     private bool skipNextOutageCheck;
     private bool openingOutageApplied;
@@ -97,7 +105,22 @@ public class PowerSystem : NetworkBehaviour
         audioSource = cues.AddComponent<AudioSource>();
         audioSource.playOnAwake = false;
         audioSource.spatialBlend = 0f;
-        audioSource.priority = 20;
+        audioSource.priority = 0;
+        // A short falling electrical tone stays distinct under wind and machinery.
+        if (!tripTone)
+        {
+            const int rate = 24000;
+            var samples = new float[rate / 2];
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float t = (float)i / rate;
+                float envelope = Mathf.Min(1f, t * 180f) * (1f - t * 2f);
+                float phase = 2f * Mathf.PI * (640f * t - 500f * t * t);
+                samples[i] = envelope * (.46f * Mathf.Sin(phase) + .12f * Mathf.Sin(phase * 2f));
+            }
+            tripTone = AudioClip.Create("Breaker trip", samples.Length, 1, rate, false);
+            tripTone.SetData(samples, 0);
+        }
         if (powerOutSound) powerOutSound.LoadAudioData();
         if (powerRestoreSound) powerRestoreSound.LoadAudioData();
 
@@ -281,10 +304,7 @@ public class PowerSystem : NetworkBehaviour
 
         SetPowerState(false);
 
-        if (audioSource != null && powerOutSound != null)
-        {
-            audioSource.PlayOneShot(powerOutSound);
-        }
+        PlayBreakerTrip();
 
         UpdatePowerStatusUI();
 
@@ -461,10 +481,7 @@ public class PowerSystem : NetworkBehaviour
         DefenseSystem defense = FindObjectOfType<DefenseSystem>();
         if (defense != null) defense.ForceHidePrompt();
 
-        if (audioSource != null && powerOutSound != null)
-        {
-            audioSource.PlayOneShot(powerOutSound);
-        }
+        PlayBreakerTrip();
 
         UpdatePowerStatusUI();
     }

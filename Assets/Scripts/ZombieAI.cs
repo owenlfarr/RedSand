@@ -687,6 +687,11 @@ public class ZombieAI : NetworkBehaviour
             new Vector3(transform.position.x, 0, transform.position.z),
             new Vector3(currentDestination.x, 0, currentDestination.z));
 
+        if (flankUntil>0 && (Time.time>=flankUntil || distanceToDestination<10))
+        {
+            flankUntil=0;
+            SetNewRoamDestination();
+        }
         if (distanceToDestination < destinationThreshold)
         {
             SetNewRoamDestination();
@@ -718,11 +723,22 @@ public class ZombieAI : NetworkBehaviour
         }
     }
 
+    Vector3 flankPoint;
+    float flankUntil;
+    internal void BeginFlankingPatrol(int side)
+    {
+        Vector3 home=roamDestinationTarget.position;
+        Vector3 radial=Vector3.ProjectOnPlane(transform.position-home,Vector3.up).normalized;
+        flankPoint=StoryWorld.Ground(home+Quaternion.Euler(0,side*55,0)*radial*115);
+        flankUntil=Time.time+15f;
+        SetNewRoamDestination();
+    }
+
     void SetNewRoamDestination()
     {
         if (roamDestinationTarget != null)
         {
-            currentDestination = roamDestinationTarget.position;
+            currentDestination = Time.time<flankUntil ? flankPoint : roamDestinationTarget.position;
         }
         else
         {
