@@ -332,7 +332,7 @@ public sealed class MeteorStrike : MonoBehaviour
             if (elapsed - duration < .5f)
             {
                 audioSource.PlayOneShot(impactClip);
-                effects.Impact(impact);
+                effects.Impact(impact, showerStrike);
             }
             else effects.StopTrail();
             ShowMeteorite(Mathf.Max(0, elapsed - duration));
@@ -407,7 +407,16 @@ public sealed class MeteorStrike : MonoBehaviour
         var movement = impact - basePoint;
         meteorite.transform.position += movement;
         bounds.center += movement;
-        effects.LeaveRemnant(bounds);
+        if (meteorite.TryGetComponent<MeshFilter>(out var surface))
+        {
+            // Both models share a pivot. Reuse the fragment mesh for static collision.
+            if (!meteorite.TryGetComponent<MeshCollider>(out var rock))
+                rock = meteorite.AddComponent<MeshCollider>();
+            rock.sharedMesh = Resources.Load<Mesh>("MeteoriteFragment") ?? surface.sharedMesh;
+            rock.isTrigger = false;
+            rock.enabled = true;
+        }
+        effects.LeaveRemnant(bounds, showerStrike);
         if (landedAge > .5f) effects.WarmRemnant(landedAge);
     }
 

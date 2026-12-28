@@ -184,14 +184,20 @@ public class SCameraNightVisionInteraction : MonoBehaviour
             if (Input.GetMouseButtonDown(1)) SelectChannel(channel-1);
             if (Input.GetKeyDown(KeyCode.N)) { infrared = !infrared; nextFrame = 0; }
             UpdateRecorder(Input.GetKey(KeyCode.F));
+            speakerChannel = channel;
+            UpdateAudioTerminal(false);
         }
         else if (atConsole)
         {
             hint = clock && clock.NorthWatch && !clock.TrackSaved
                 ? (clock.TrackAge<0 ? "[E] CAM 04   /   NORTH WATCH AT 01:00" : "[E] CAM 04   /   REVIEW MOTION")
                 : "[E] VIEW CAMERAS";
-            if (AtAudioTerminal(player.transform)) UpdateAudioTerminal();
-            if (Input.GetKeyDown(interactionKey))
+            var eye = Camera.main;
+            bool aimed = eye && audioTerminal && Vector3.Angle(eye.transform.forward,
+                audioTerminal.position - eye.transform.position) < 9f;
+            if (aimed) hint = "AUDIO DIVERSION";
+            UpdateAudioTerminal(aimed);
+            if (!aimed && Input.GetKeyDown(interactionKey))
             {
                 if (clock && clock.NorthWatch && !clock.TrackSaved) SelectChannel(NorthChannel);
                 viewing = Viewing = true;
@@ -219,6 +225,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
     bool HasAudience()
     {
         if (viewing) return true;
+        if (player && (player.transform.position - ConsolePoint.position).sqrMagnitude > 400f) return false;
         foreach (var binding in screenBindings)
             if (binding.Renderer && binding.Renderer.isVisible) return true;
         foreach (var image in imageBindings)
@@ -272,7 +279,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
         picture.enabled = !failed;
         signal.enabled = failed;
         heading.text = $"PERIMETER   /   CAM {channel+1:00}     {stations[channel].sector.ToUpperInvariant()}       {(failed ? "OFFLINE" : "LIVE")}      {clock?.CurrentHour:00}:{clock?.CurrentMinute:00}";
-        controls.text = $"LMB  NEXT     RMB  PREVIOUS     N  INFRARED {(infrared ? "ON" : "OFF")}     E  EXIT";
+        controls.text = $"LMB  NEXT     RMB  PREVIOUS     N  IR {(infrared ? "ON" : "OFF")}     {speakerStatus}     E  EXIT";
         if (!display.gameObject.activeSelf) display.gameObject.SetActive(true);
     }
     Canvas Overlay(string title,int order)
@@ -418,9 +425,11 @@ public class SCameraNightVisionInteraction : MonoBehaviour
     AudioSource[] speakers;
     int speakerChannel;
     float speakerReadyAt;
+    string speakerStatus;
+    AudioSource monitor;
 
     internal bool AtAudioTerminal(Transform crew) =>
-        audioTerminal != null && Vector3.Distance(crew.position, audioTerminal.position) <= 3f;
+        audioTerminal && Vector3.Distance(crew.position, ConsolePoint.position) <= interactionDistance;
 
     internal Vector3 SpeakerPosition(int index) =>
         stations[index].lens.TransformPoint(new Vector3(.34f, -.23f, .28f));
@@ -429,20 +438,27 @@ public class SCameraNightVisionInteraction : MonoBehaviour
     {
         if (speakers == null || index < 0 || index >= speakers.Length) return;
         speakers[index].Play();
+        if (player && AtAudioTerminal(player.transform) && speakers[index].clip)
+            monitor.PlayOneShot(speakers[index].clip, .35f);
         speakerReadyAt = Time.unscaledTime + 8f;
     }
 
-    void UpdateAudioTerminal()
+    void UpdateAudioTerminal(bool aimed)
     {
-        if (Input.GetKeyDown(KeyCode.LeftBracket)) speakerChannel = (speakerChannel + stations.Length - 1) % stations.Length;
-        if (Input.GetKeyDown(KeyCode.RightBracket)) speakerChannel = (speakerChannel + 1) % stations.Length;
+        if (!viewing && Input.GetKeyDown(KeyCode.LeftBracket)) speakerChannel = (speakerChannel + stations.Length - 1) % stations.Length;
+        if (!viewing && Input.GetKeyDown(KeyCode.RightBracket)) speakerChannel = (speakerChannel + 1) % stations.Length;
         bool ready = Time.unscaledTime >= speakerReadyAt;
         bool free=clock && clock.FreePulse(speakerChannel);
         bool funded = free || Drill != null && Drill.Current.Gold > 0;
-        if (ready && funded && Input.GetKeyDown(KeyCode.G)) clock?.RequestSpeaker(speakerChannel, player);
+        if (ready && funded && (Input.GetKeyDown(KeyCode.G) || aimed && Input.GetKeyDown(interactionKey))) clock?.RequestSpeaker(speakerChannel, player);
         string status = !ready ? "COOLDOWN" : free ? "[G] SURVEY PULSE" : funded ? "[G] PLAY FOR 1 GOLD" : "NEEDS 1 GOLD";
         if (clock && clock.TrackReserve && speakerChannel==clock.Sector)
             status=ready && free ? "[G] FREE PULSE  /  CAM 04" : status+"  /  CAM 04";
+        if (aimed) status = status.Replace("[G]", "[E]");
+        if (clock && (clock.Chapter is 5 or 8 or 9))
+            status += $"   /   TARGET {clock.Sector+1:00} {(clock.Chapter==5?"00:00":"01:00")}";
+        speakerStatus = status;
+        if (viewing) return;
         hint += $"\nSPEAKER {speakerChannel + 1:00} / {stations[speakerChannel].sector}    [ / ] SELECT    {status}";
     }
 
@@ -450,12 +466,20 @@ public class SCameraNightVisionInteraction : MonoBehaviour
     {
         var console = interactionTarget != null ? interactionTarget : transform;
         audioTerminal = new GameObject("Audio diversion computer").transform;
-        audioTerminal.SetParent(console, false);
-        audioTerminal.localPosition = new Vector3(.82f, 0, 0);
+        // Mount on the room-facing bezel without inheriting the monitor's nonuniform scale.
+        audioTerminal.SetPositionAndRotation(console.position + new Vector3(-.68f,-.69f,1.8f),
+            Quaternion.LookRotation(Vector3.right, Vector3.up));
+        audioTerminal.localScale = Vector3.one * 1.7f;
+        audioTerminal.SetParent(console, true);
+        monitor = audioTerminal.gameObject.AddComponent<AudioSource>();
+        monitor.playOnAwake = false;
+        monitor.priority = 32;
         Color casing = new Color(.17f, .19f, .18f);
         CreateEquipment("Terminal display", audioTerminal, new Vector3(0,.12f,0), new Vector3(.55f,.33f,.17f), casing);
         CreateEquipment("Terminal screen", audioTerminal, new Vector3(0,.13f,-.094f), new Vector3(.47f,.24f,.023f), new Color(.10f,.28f,.21f));
         CreateEquipment("Terminal controls", audioTerminal, new Vector3(0,-.095f,-.11f), new Vector3(.48f,.04f,.27f), casing);
+        CreateEquipment("Diversion switch", audioTerminal, new Vector3(0,-.055f,-.19f),
+            new Vector3(.18f,.05f,.09f), new Color(.85f,.36f,.07f));
         var label = new GameObject("Audio diversion display").AddComponent<TextMeshPro>();
         label.transform.SetParent(audioTerminal, false);
         label.transform.localPosition = new Vector3(0,.13f,-.114f);
@@ -475,6 +499,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
                 new Vector3(.82f,.75f,.12f), new Color(.06f,.07f,.07f));
             var source = speakers[i] = speaker.gameObject.AddComponent<AudioSource>();
             source.playOnAwake = false;
+            source.priority = 48;
             source.clip = clip;
             source.spatialBlend = 1f;
             source.rolloffMode = AudioRolloffMode.Linear;

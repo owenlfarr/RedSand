@@ -16,12 +16,13 @@ public sealed class MeteorStrikeEffects : MonoBehaviour
     ParticleSystemRenderer[] renderers;
     public ParticleSystem[] Systems => systems ??= new[] { fire, smoke, impactFire, impactSmoke, embers, settledSmoke };
 
+    bool settledFragment;
     public static float RequiredViewDistance(Vector3 eye)
     {
         float distance = 0;
         foreach (var effect in activeEffects)
         {
-            if (effect == null || !effect.isActiveAndEnabled) continue;
+            if (effect == null || effect.settledFragment || !effect.isActiveAndEnabled) continue;
             for (int i = 0; i < effect.Systems.Length; i++)
             {
                 var system = effect.Systems[i];
@@ -174,7 +175,7 @@ public sealed class MeteorStrikeEffects : MonoBehaviour
             system.Play(false);
         }
     }
-    public void Impact(Vector3 contact)
+    public void Impact(Vector3 contact, bool fragment = false)
     {
         StopTrail();
         if (emitter == null) return;
@@ -184,12 +185,13 @@ public sealed class MeteorStrikeEffects : MonoBehaviour
             system.transform.position = contact + Vector3.up * .2f;
             system.transform.rotation = Quaternion.Euler(-90, 0, 0);
             system.Play(false);
-            system.Emit(system == impactFire ? 32 : 38);
+            system.Emit(fragment ? 12 : system == impactFire ? 32 : 38);
         }
     }
 
-    public void LeaveRemnant(Bounds rock)
+    public void LeaveRemnant(Bounds rock, bool fragment = false)
     {
+        settledFragment = fragment;
         if (landingRoot == null) return;
         float radius = Mathf.Max(.5f, Mathf.Max(rock.extents.x, rock.extents.z));
         // Keep the big, brief burst at ground level; position the small persistent
@@ -205,13 +207,16 @@ public sealed class MeteorStrikeEffects : MonoBehaviour
             bool flame = system == embers;
             main.startSize = new ParticleSystem.MinMaxCurve(radius * (flame ? .07f : .16f), radius * (flame ? .16f : .35f));
             main.startSpeed = new ParticleSystem.MinMaxCurve(.2f, flame ? 1.2f : .6f);
-            var emission = system.emission; emission.rateOverTime = flame ? 7 : 9;
+            if (fragment && !flame) main.startLifetime = new ParticleSystem.MinMaxCurve(3, 5);
+            var emission = system.emission;
+            emission.rateOverTime = fragment ? (flame ? 3 : 2) : (flame ? 7 : 9);
             system.Play(false);
         }
         var velocity = settledSmoke.velocityOverLifetime;
         // A tall, slow-fading column marks the crash site above nearby hills.
         velocity.y = new ParticleSystem.MinMaxCurve(6, 9);
         velocity.x = new ParticleSystem.MinMaxCurve(-.2f, .2f); velocity.z = new ParticleSystem.MinMaxCurve(-.2f, .2f);
+        if (fragment) { emberLight.enabled = false; return; }
         emberLight.range = Mathf.Max(8, radius * 5);
         emberLight.transform.position = rock.center + Vector3.up * (rock.extents.y + radius * .7f);
         emberLight.intensity = 2.5f;

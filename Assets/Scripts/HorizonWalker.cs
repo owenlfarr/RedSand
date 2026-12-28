@@ -92,8 +92,8 @@ public sealed class HorizonWalker : MonoBehaviour
             var player=LocalPlayer();
             bool inside=player!=null && player.GetComponent<OxygenSystem>()?.IsInsideBunkerZone()==true;
             lowPass.cutoffFrequency=inside?450:1900;
-            steps.volume=(inside?.65f:1f)*fade;
-            if(steps.clip!=null)steps.Play();
+            steps.volume=fade;
+            if(steps.clip!=null)steps.PlayOneShot(steps.clip,clock.Chapter==4 ? 1.65f : (inside?.65f:1f));
             if(player!=null && player.GetComponent<OxygenSystem>()?.IsDead()!=true)
                 player.ShakeFromThunder((inside?.95f:1.65f)*fade);
         }
@@ -252,7 +252,7 @@ public sealed class HorizonWalker : MonoBehaviour
         searchlight.renderMode=LightRenderMode.Auto;
         searchlight.shadows=LightShadows.None;
         var audio=new GameObject("Distant footfalls");audio.transform.SetParent(body,false);
-        steps=audio.AddComponent<AudioSource>();steps.playOnAwake=false;steps.spatialBlend=.35f;steps.dopplerLevel=0;steps.minDistance=800;steps.maxDistance=15000;steps.rolloffMode=AudioRolloffMode.Linear;
+        steps=audio.AddComponent<AudioSource>();steps.playOnAwake=false;steps.priority=18;steps.spatialBlend=clock.Chapter==4 ? .1f : .35f;steps.dopplerLevel=0;steps.minDistance=800;steps.maxDistance=15000;steps.rolloffMode=AudioRolloffMode.Linear;
         steps.clip=Resources.Load<AudioClip>("HorizonFootstep");lowPass=audio.AddComponent<AudioLowPassFilter>();
     }
     void Pose(float age)

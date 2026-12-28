@@ -183,19 +183,20 @@ public partial class NightTimeManager
         if (!Authority || patrolStarted || Chapter<3 || !hunter.roamDestinationTarget) return;
         patrolStarted=true;
         Vector3 home=hunter.roamDestinationTarget.position;
-        if (Vector3.Distance(home,hunter.transform.position)<150) return;
+
         var motor=hunter.GetComponent<CharacterController>();
         var crew=FindObjectsByType<PlayerController>(FindObjectsSortMode.None);
         for (int i=0;i<12;i++)
         {
             var heading=Quaternion.Euler(0,Record.seed%360+Chapter*53+i*137,0);
-            var point=StoryWorld.Ground(home+heading*Vector3.forward*(Chapter>=8 ? 85 : Chapter>=6 ? 95 : 110));
+            var point=StoryWorld.Ground(home+heading*Vector3.forward*(Chapter>=6 ? 180 : 210));
             if (Physics.CheckSphere(point+Vector3.up*2.6f,2.2f,~0,QueryTriggerInteraction.Ignore) ||
                 crew.Any(p=>(p.transform.position-point).sqrMagnitude<70*70)) continue;
             motor.enabled=false;
             hunter.transform.position=point+Vector3.up*1.2f;
             motor.enabled=true;
             hunter.ResetToWander();
+            hunter.BeginFlankingPatrol((Record.seed & 8)==0 ? 1 : -1);
             break;
         }
     }
@@ -208,15 +209,15 @@ public partial class NightTimeManager
         bool extra=live && t>=365 && t<449 && (Chapter!=5 || Flag(First)) &&
             (!rush || !rush.IsEventActive()) && (!solar || !solar.IsFlareActive);
         bool awake=live && (Chapter>=2 || t>=45);
-        bool atHome=Chapter==1 || Chapter==4 && t>=175 || Chapter==6 && Flag(Logged)
+        bool atHome=Chapter==1 || Chapter==4 && t>=175 || Chapter==5 && t>=295 || Chapter==6 && Flag(Logged)
             || Chapter==7 && (Flag(Logged)||t>=310) || Chapter==8 && t>=330 || Chapter==9 && (t<165 || t>=380 && t<455);
         if (Chapter>=3 && Chapter<=7 && Flag(Logged)) atHome=true;
         ShowThreat(surveyor,awake && atHome && t>=100 && (Chapter!=6 || t>460 || Variant!=2));
         ShowThreat(eye,awake && (Chapter==2 && !Flag(HuntStarted) || Flag(FieldSearch) || Chapter==3 && t>=140 && (Flag(Logged)||t>=195) && t<410 ||
-            Chapter==4 && (t<155 && Variant==1 || t>=260 && t<420) || Chapter==6 && extra && Variant==2 ||
+            Chapter==4 && (t<155 && Variant==1 || t>=260 && t<420) || Chapter==5 && t>=165 && t<360 || Chapter==6 && t>=315 && t<460 ||
             Chapter==8 && t>=205 && t<310 || Chapter==9 && (t<140 || t>=495)));
         ShowThreat(watcher,awake && (Chapter==2 && Flag(Second) && !Flag(Logged) || Chapter==5 && extra && Variant==0));
-        ShowThreat(crawler,awake && (Chapter==5 && t<310 || Chapter==7 && extra && Variant==2 && Flag(Logged) ||
+        ShowThreat(crawler,awake && (Chapter==5 && t<425 || Chapter==6 && t>=250 && t<375 || Chapter==7 && t<125 || Chapter==7 && extra && Variant==2 && Flag(Logged) ||
             Chapter==8 && t>=465 || Chapter==9 && t>=245 && t<385));
         foreach(var v in stalkers)
             ShowThreat(v,awake && (v.burrow?Chapter==6 && t>=345 && t<475 && Flag(Logged) || Chapter==7 && t<340 && (Flag(Logged)||t>170) || Chapter==8 && t>=360 && t<445 || Chapter==9 && t>=310 && t<425 :
@@ -226,7 +227,7 @@ public partial class NightTimeManager
             ShowThreat(insects[i],live && (Chapter==8 && t>=30 && t<145 || Chapter==9 && t>=120 && t<245) && (i==first||i==(first+3)%8));
         bool hunt=Chapter==1 && t>=120 || Chapter==2 && Flag(HuntStarted) ||
             Chapter==3 || Chapter==4 ||
-            Chapter==5 && t>=125 || Chapter>=6;
+            Chapter>=5;
         for(int i=0;i<skin.Length;i++)
         {
             ShowThreat(skin[i],awake && hunt && i==0);
@@ -363,7 +364,7 @@ public partial class NightTimeManager
                 break;
             case 5:
                 if (t>=120 && !Flag(First) && GetComponent<PAScreecher>().Trigger(9)) Mark(First);
-                if (t>=385 && t<425 && !Flag(Second) && !WeatherReserved && rush.StoryPass()) Mark(Second);
+                if (t>=365 && t<425 && !Flag(Second) && !WeatherReserved && rush.StoryPass()) Mark(Second);
                 break;
             case 6:
                 if (t>=120 && !Flag(First) && !rush.IsEventActive())
@@ -430,10 +431,9 @@ public partial class NightTimeManager
         }
     }
 
-    internal string WorkOrder => Chapter==4 ? string.Empty : Flag(Logged)?"SURVEY LOGGED   /   HOLD UNTIL 08:00":Chapter switch {
+    internal string WorkOrder => Chapter is 4 or 5 or 8 or 9 ? string.Empty : Flag(Logged)?"SURVEY LOGGED   /   HOLD UNTIL 08:00":Chapter switch {
         2=>Flag(Second)?"RESTORE POWER   /   FREEZE ON STATIC":"CHECK LOCKERS   /   VERIFY SHELTER POWER",
         3=>!Flag(Logged) && drill && drill.RelocationBlocksDrilling?"MOVE DRILL TO IMPACT":"CORE SAMPLE   /   RUN IMPACT DRILL FOR 15s",
-        5 or 8 or 9=>"AUDIO TERMINAL   /   [ ] SELECT "+(Sector+1).ToString("00")+"   G PULSE AFTER "+(Chapter==5?"00:00":"01:00"),
         6=>"RESTORE SOLAR ARRAY   /   LIGHT REPELS WHISPER",
         7=>Flag(Chosen)?"DEPLOY DRILL AT SURVEY SITE":"SELECT A SURVEY LINE",
         _=>""};

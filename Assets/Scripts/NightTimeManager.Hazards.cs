@@ -32,7 +32,7 @@ public partial class NightTimeManager
         void Outage(int chance, int from, int until)
         {
             // Roll the scene's flare odds independently. One repair per window.
-            bool flare=chapter!=6 && chance<100 && rng.NextDouble()<flareChance;
+            bool flare=chapter!=6 && (chance<100 || chapter==5 && from>200 || chapter==7 || chapter==8) && rng.NextDouble()<flareChance;
             if (flare || rng.Next(100)<chance)
                 plan.Add(new HazardWindow(rng.Next(from,until-12),until,NightWeather.None,flare));
         }
@@ -42,10 +42,10 @@ public partial class NightTimeManager
         {
             case 3: Storm(180,295); Outage(40,390,475); if (rng.Next(100)<25) Storm(500,545); break;
             case 4: Storm(255,335); Outage(55,395,465); if (rng.Next(100)<35) Storm(500,545); break;
-            case 5: Storm(155,225); Outage(60,290,335); if (rng.Next(100)<80) Storm(455,535); break;
-            case 6: Storm(210,275); Outage(70,345,395); Storm(455,520); break;
-            case 7: Storm(60,100); Outage(75,240,295); Storm(375,470); break;
-            case 8: Storm(52,95); Outage(85,165,205); Storm(335,372); Storm(475,530); break;
+            case 5: Outage(100,48,84); Storm(145,205); Outage(100,255,322); if (rng.Next(100)<80) Storm(455,535); break;
+            case 6: Storm(210,275); Outage(100,365,408); Storm(455,520); break;
+            case 7: Storm(60,100); Outage(100,205,270); Storm(375,470); break;
+            case 8: Storm(52,95); Outage(100,165,205); Storm(335,372); Storm(475,530); break;
             case 9: Storm(50,90); Outage(100,150,193); Storm(255,305);
                     Outage(65,375,410); Storm(505,535); break;
         }
