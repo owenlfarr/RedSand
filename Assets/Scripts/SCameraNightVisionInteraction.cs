@@ -155,7 +155,8 @@ public class SCameraNightVisionInteraction : MonoBehaviour
             player = net.LocalClient?.PlayerObject?.GetComponent<PlayerController>();
         else if (player == null) player = FindFirstObjectByType<PlayerController>();
         stationCamera.cullingMask = Failed ? 0 : originalMask;
-        if (player == null || player.GetComponent<OxygenSystem>()?.IsDead() == true ||
+        if (LockerInteractionNew.LocalPlayerHidden || LockerInteractionNew.UsedInteraction ||
+            player == null || player.GetComponent<OxygenSystem>()?.IsDead() == true ||
             NightTransition.BlocksGameplay || PlayerSettingsUI.IsGameMenuOpen) { Leave(); return; }
         hint = null;
         bool atConsole = Vector3.Distance(player.transform.position, interactionTarget != null ? interactionTarget.position : transform.position) <= interactionDistance;
@@ -164,7 +165,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
             if (!atConsole || Input.GetKeyDown(interactionKey)) { Leave(); return; }
             if (Input.GetMouseButtonDown(0)) SelectChannel(channel+1);
             if (Input.GetMouseButtonDown(1)) SelectChannel(channel-1);
-            if (Input.GetKeyDown(KeyCode.N)) infrared = !infrared;
+            if (Input.GetKeyDown(KeyCode.N)) { infrared = !infrared; nextFrame = 0; }
         }
         else if (atConsole)
         {
@@ -194,9 +195,19 @@ public class SCameraNightVisionInteraction : MonoBehaviour
             interactionPromptText.text = hint;
         }
     }
+    bool HasAudience()
+    {
+        if (viewing) return true;
+        foreach (var binding in screenBindings)
+            if (binding.Renderer && binding.Renderer.isVisible) return true;
+        foreach (var image in imageBindings)
+            if (image && image.isActiveAndEnabled && !image.canvasRenderer.cull) return true;
+        return false;
+    }
+
     void LateUpdate()
     {
-        if (feed == null || stationCamera == null) return;
+        if (feed == null || stationCamera == null || !HasAudience()) return;
         bool failed = Failed;
         if (Time.unscaledTime >= nextFrame || failed != lastFailure)
         {
@@ -229,7 +240,7 @@ public class SCameraNightVisionInteraction : MonoBehaviour
                 if (nightVisionLight != null) nightVisionLight.enabled = false;
             }
             lastFailure = failed;
-            nextFrame = Time.unscaledTime + 1f / 18f;
+            nextFrame = Time.unscaledTime + 1f / (viewing ? 18f : 10f);
         }
         if (!viewing) return;
         picture.enabled = !failed;

@@ -303,7 +303,7 @@ public class PlayerController : NetworkBehaviour
         if(online&&(!IsSpawned||!IsOwner))return;
         if(controller==null)return;
         bool dead=oxygenSystem!=null&&oxygenSystem.IsDead();
-        bool suppressed=dead||NightTransition.BlocksGameplay||(movementState!=null&&movementState.IsSpawned&&!movementState.MovementEnabled.Value);
+        bool suppressed=dead||LockerInteractionNew.LocalPlayerHidden||NightTransition.BlocksGameplay||(movementState!=null&&movementState.IsSpawned&&!movementState.MovementEnabled.Value);
         double now=online?NetworkManager.Singleton.ServerTime.Time:Time.realtimeSinceStartupAsDouble;
         bool grounded = controller.isGrounded && velocity.y <= 0f;
         if (suppressed)
@@ -371,7 +371,7 @@ public class PlayerController : NetworkBehaviour
 #if UNITY_EDITOR
         if (WeatherRangeController.MenuOpen) return false;
 #endif
-        if (PlayerSettingsUI.IsGameMenuOpen || SCameraNightVisionInteraction.Viewing) return false;
+        if (LockerInteractionNew.LocalPlayerHidden || PlayerSettingsUI.IsGameMenuOpen || SCameraNightVisionInteraction.Viewing) return false;
         if (oxygenSystem != null && oxygenSystem.IsDead())
         {
             return false;

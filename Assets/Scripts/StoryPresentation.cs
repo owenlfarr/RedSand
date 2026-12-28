@@ -33,7 +33,7 @@ internal sealed class StoryPresentation : MonoBehaviour
         var rt=shade.rectTransform;rt.SetParent(overlay.transform,false);
         rt.anchorMin=Vector2.zero;rt.anchorMax=Vector2.one;rt.offsetMin=rt.offsetMax=Vector2.zero;
         shade.color=Color.clear;shade.raycastTarget=false;
-        task=Label("Assignment",new Vector2(.5f,.915f),19);
+        task=Label("Assignment",new Vector2(.5f,.825f),19);
         marker=Label("Bearing",new Vector2(.5f,.5f),23);
         title=Label("Record",new Vector2(.5f,.23f),28);
         overlay.enabled=false;

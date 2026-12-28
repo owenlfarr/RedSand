@@ -19,17 +19,19 @@ The normal campaign clock is 22:00â€“08:00 with 60 real seconds per game hour. T
 
 | Shift | Work and hazards |
 |---|---|
-| 1 | Start the drill, scan and learn the Skinwalker and Surveyor counters. |
-| 2 | Rush and a power failure happen in separate windows. The Watcher guards the repair. |
-| 3 | The opening outage arms the meteor. Carry and operate the drill at the impact. Watch the Eye on return. |
-| 4 | Observe the Horizon Walker to the north at 01:00. Use J or K to record the direction. The bearing is repeated after the crossing. |
-| 5 | PA noise draws the Crawler at midnight. At the audio terminal use the bracket keys to choose the indicated sector, then G to play the survey pulse. |
-| 6 | Repair the solar circuit while facing Whisper. J reserves a roof light, K an extra speaker charge. |
-| 7 | Choose the ridge or trench with J or K, then deploy the portable drill. Jump the sand strike. |
-| 8 | Two active Yeller sites and a Skinwalker precede the Lamplighter. Test the survey pulse from 01:00. |
-| 9 | Use the stored survey channel under the Walker and Lamplighter, then survive the final Rush. At 08:00 the field clock stops and the walk begins. |
+| 1 | Start the drill, scan and learn the Skinwalker and Surveyor counters. One power outage at 05:00 requires a trip to the power box. |
+| 2 | Rush and a power failure happen in separate windows. The Watcher guards the repair. One Skinwalker activates an hour after the outage (midnight or 02:00), waiting for repairs and any active Rush to finish. |
+| 3 | The opening outage arms the meteor. The Skinwalker approaches at 23:15–23:30. Carry and deploy the drill at the impact. The Eye starts by 01:15 even if the sample is unfinished. Watch for Rush after 03:15. |
+| 4 | A Skinwalker starts at 22:30. A crew in the bunker can get Rush shortly after 23:00. Observe the Horizon Walker to the north at 01:00 and use J or K to record the direction. The Surveyor and Eye keep pressure on the return. |
+| 5 | PA noise draws the Crawler at midnight. A Skinwalker approaches at 00:05. Use the bracket keys at the audio terminal to choose the sector and G to play the pulse. Rush can pass after 04:25. |
+| 6 | The Skinwalker and Whisper start early. Repair the solar circuit after midnight. J reserves a roof light, K an extra speaker charge. Expect the Surveyor after repair and a possible Rush after 03:05. |
+| 7 | Choose the ridge or trench with J or K and deploy the portable drill. A Skinwalker patrols the bunker. Jump the sand strike and return for the Surveyor. A Rush can pass after 03:05. |
+| 8 | Two Yeller sites and a Skinwalker lead into the Lamplighter, Eye, Rush, Surveyor, Burrow and a late Crawler. Test the survey pulse from 01:00. |
+| 9 | The Skinwalker, Whisper and Eye open the shift. Yellers precede the Walker and Lamplighter. Use the survey channel, listen for the Crawler, jump Burrow and survive a final Rush. The Eye returns before dawn. At 08:00 vote on the coin, then follow the checkpoint in silence. |
 
-The clock owns the shared random seed, work state, survey site, speaker sector, choices, discovery and radio phase. Three incidental details are selected from seven. The radio shows an extra line of telemetry when no living teammate is outside. The clues progress from four custody tags to seven archived suit IDs, mismatched solar readings and an unexplained signal delay. The recorded choices travel with the session between consecutive nights. Custom Night remains a separate sandbox. The story coin vote occurs after 3, 6 and 8. A majority must opt in and the skull loses the stake without killing a player.
+Each night lasts ten minutes. A new campaign seed varies the storm type, time and location. Nights 3–4 have one weather window, 5–7 have two, and 8–9 have three. Random power checks have a 40%, 55%, 60%, 70%, 75%, 85% and 100% chance respectively of being scheduled. Night 9 also has a 65% second check. Dust can trip power separately. The host skips expired windows, gives crews recovery time and holds random outages while carrying the drill. Rush needs a powered bunker with someone inside.
+
+The clock owns the shared random seed, work state, survey site, speaker sector, choices, discovery and radio phase. Three incidental details are selected from seven. The radio shows an extra line of telemetry when no living teammate is outside. The clues progress from four custody tags to seven archived suit IDs, mismatched solar readings and an unexplained signal delay. The recorded choices travel with the session between consecutive nights. Custom Night remains a separate sandbox. The story coin vote occurs after every night, including 9 before the walk. A flip with no plasma leaves the inventory at zero. A majority must opt in and the skull loses the stake without killing a player.
 
 ## Ending spoilers
 
@@ -41,6 +43,6 @@ After the three-second hold, the picture fades for 1.25 seconds. The walk has no
 
 ## Regression entry points
 
-- `DevMultiplayerChecks.Build` builds the enabled scenes into `Logs/DevMultiplayer/Build`. Start three development players with `-devPartyTest host -storySweep 1`, `-devPartyTest client1 -storySweep 1` and `-devPartyTest client2 -storySweep 1` on localhost. Use a different starting number for shorter checks. The fixture accelerates the night timers and moves the host to key interactions. It checks scene readiness, ownership, seed agreement, discovery and broadcast phases. It does not measure survival difficulty.
+- `DevMultiplayerChecks.Build` builds the enabled scenes into `Logs/DevMultiplayer/Build`. Start three development players with `-devPartyTest host -storySweep 1`, `-devPartyTest client1 -storySweep 1` and `-devPartyTest client2 -storySweep 1` on localhost. Use a different starting number for shorter checks. The fixture accelerates the night timers and moves the host to key interactions. It checks scene readiness, ownership, seed agreement, hunter approach and weather on 3 and 4, every dawn vote, discovery and broadcast phases. It does not measure survival difficulty.
 - `DevMultiplayerChecks.BuildSurvey` targets `Logs/SurveyBuild`. Use `-surveyVisual` with a graphics device for the solo graphics test. Captures go to `Logs/SurveyVisual`.
 - Before shipping, play the real routes with one through four people. Check legibility, speaker and air timing, the first-launch voice, radio on different audio devices, the final cut against the supplied audio and a full-length run under Relay latency.

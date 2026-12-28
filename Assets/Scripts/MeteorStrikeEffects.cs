@@ -12,7 +12,9 @@ public sealed class MeteorStrikeEffects : MonoBehaviour
     Light emberLight;
     Material fireMaterial, smokeMaterial;
     bool emitting;
-    public ParticleSystem[] Systems => new[] { fire, smoke, impactFire, impactSmoke, embers, settledSmoke };
+    ParticleSystem[] systems;
+    ParticleSystemRenderer[] renderers;
+    public ParticleSystem[] Systems => systems ??= new[] { fire, smoke, impactFire, impactSmoke, embers, settledSmoke };
 
     public static float RequiredViewDistance(Vector3 eye)
     {
@@ -20,16 +22,17 @@ public sealed class MeteorStrikeEffects : MonoBehaviour
         foreach (var effect in activeEffects)
         {
             if (effect == null || !effect.isActiveAndEnabled) continue;
-            foreach (var system in effect.Systems)
+            for (int i = 0; i < effect.Systems.Length; i++)
             {
+                var system = effect.Systems[i];
                 if (system == null || !system.gameObject.activeInHierarchy || (!system.isPlaying && system.particleCount == 0)) continue;
-                var renderer = system.GetComponent<ParticleSystemRenderer>();
+                var renderer = effect.renderers[i];
                 if (!renderer.enabled) continue;
                 var bounds = renderer.bounds;
                 // Include live world-space particles after the flying sphere hides.
                 // The emitter covers the first frame before particle bounds update.
-                distance = Mathf.Max(distance, Vector3.Distance(eye, system.transform.position) + 10,
-                    Vector3.Distance(eye, bounds.center) + bounds.extents.magnitude + 10);
+                distance = Mathf.Max(distance, Vector3.Distance(eye, system.transform.position) + 10);
+                distance = Mathf.Max(distance, Vector3.Distance(eye, bounds.center) + bounds.extents.magnitude + 10);
             }
         }
         return distance;
@@ -49,7 +52,6 @@ public sealed class MeteorStrikeEffects : MonoBehaviour
         // Keep world-scale emitters even when the authored sphere is scaled up.
         root.transform.SetParent(transform, true);
         emitter = root.transform;
-        activeEffects.Add(this);
         var landing = new GameObject("Meteorite landing effects");
         UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(landing, gameObject.scene);
         landingRoot = landing.transform;
@@ -59,13 +61,16 @@ public sealed class MeteorStrikeEffects : MonoBehaviour
         impactSmoke = Create("Impact smoke", radius, 1.8f, 3.6f, radius * 3, radius * 6, smokeMaterial, 120, landingRoot);
         embers = Create("Meteorite small flames", .5f, .35f, .85f, .3f, .8f, fireMaterial, 60, landingRoot);
         settledSmoke = Create("Meteorite lingering smoke", .5f, 10, 14, .6f, 1.5f, smokeMaterial, 220, landingRoot);
+        renderers = System.Array.ConvertAll(Systems, p => p.GetComponent<ParticleSystemRenderer>());
+        activeEffects.Add(this);
         var glow = new GameObject("Meteorite ember glow");
         glow.transform.SetParent(landingRoot, false);
         emberLight = glow.AddComponent<Light>();
         emberLight.type = LightType.Point; emberLight.color = new Color(1, .27f, .055f);
+        emberLight.renderMode = LightRenderMode.ForceVertex;
         emberLight.shadows = LightShadows.None; emberLight.enabled = false;
-        ConfigureTrail(fire, 1, radius * 4);
-        ConfigureTrail(smoke, .22f, radius * 1.5f);
+        ConfigureTrail(fire, .58f, radius * 4);
+        ConfigureTrail(smoke, .16f, radius * 1.5f);
         ConfigureBurst(impactFire, radius * 9);
         ConfigureBurst(impactSmoke, radius * 5);
         var flames = new Gradient();
@@ -110,13 +115,14 @@ public sealed class MeteorStrikeEffects : MonoBehaviour
         size.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, .6f, 1, material == smokeMaterial ? 3 : .2f));
         var renderer = system.GetComponent<ParticleSystemRenderer>();
         renderer.sharedMaterial = material; renderer.shadowCastingMode = ShadowCastingMode.Off; renderer.receiveShadows = false;
+        renderer.maxParticleSize = material == smokeMaterial ? .135f : .10f;
         renderer.sortMode = ParticleSystemSortMode.Distance;
         return system;
     }
 
     static void ConfigureTrail(ParticleSystem system, float perMetre, float speed)
     {
-        var emission = system.emission; emission.rateOverTime = 25; emission.rateOverDistance = perMetre;
+        var emission = system.emission; emission.rateOverTime = 16; emission.rateOverDistance = perMetre;
         var main = system.main; main.startSpeed = new ParticleSystem.MinMaxCurve(speed * .5f, speed);
         var shape = system.shape; shape.shapeType = ParticleSystemShapeType.Cone; shape.angle = 22;
     }
@@ -178,7 +184,7 @@ public sealed class MeteorStrikeEffects : MonoBehaviour
             system.transform.position = contact + Vector3.up * .2f;
             system.transform.rotation = Quaternion.Euler(-90, 0, 0);
             system.Play(false);
-            system.Emit(system == impactFire ? 55 : 65);
+            system.Emit(system == impactFire ? 32 : 38);
         }
     }
 
@@ -199,7 +205,7 @@ public sealed class MeteorStrikeEffects : MonoBehaviour
             bool flame = system == embers;
             main.startSize = new ParticleSystem.MinMaxCurve(radius * (flame ? .07f : .16f), radius * (flame ? .16f : .35f));
             main.startSpeed = new ParticleSystem.MinMaxCurve(.2f, flame ? 1.2f : .6f);
-            var emission = system.emission; emission.rateOverTime = flame ? 9 : 13;
+            var emission = system.emission; emission.rateOverTime = flame ? 7 : 9;
             system.Play(false);
         }
         var velocity = settledSmoke.velocityOverLifetime;

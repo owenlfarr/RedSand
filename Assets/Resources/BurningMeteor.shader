@@ -31,7 +31,9 @@ Shader "RedSand/Burning Meteor"
     ENDCG
     SubShader
     {
-        Tags {"RenderType"="Opaque" "Queue"="Geometry"}
+        // Solid, depth-tested and drawn between opaque fog and the smoke.
+        Tags {"RenderType"="Opaque" "Queue"="Transparent-100"}
+        ZWrite On ZTest LEqual Blend Off
         Pass
         {
             Name "Fire"

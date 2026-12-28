@@ -18,6 +18,7 @@ public sealed class DevMultiplayerTest : MonoBehaviour
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     bool StoryTest => Array.IndexOf(Environment.GetCommandLineArgs(),"-storySweep")>=0;
     string role; NetworkManager manager; RelayPartyManager party; DevPlay dev;
+    bool lockerCheck, lockerPass;
     bool configured, finished, finishedFilm; float nextReport; int checks;
     readonly Dictionary<ulong, string> reports = new Dictionary<ulong, string>();
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -41,7 +42,9 @@ public sealed class DevMultiplayerTest : MonoBehaviour
         Check(role == "host" ? manager.StartHost() : manager.StartClient(), "transport starts");
         manager.CustomMessagingManager.RegisterNamedMessageHandler("DevTestReport", Report);
         manager.CustomMessagingManager.RegisterNamedMessageHandler("DevTestDone", Done);
-        if (role == "host") StartCoroutine(StoryTest?StorySweep():RunHost());
+        lockerCheck=Array.IndexOf(Environment.GetCommandLineArgs(),"-lockerCheck")>=0;
+        if (lockerCheck) StartCoroutine(LockerSweep());
+        else if (role == "host") StartCoroutine(StoryTest?StorySweep():RunHost());
         yield return new WaitForSecondsRealtime(StoryTest?900:300); if (!finished) Fail("watchdog expired");
     }
     void Update()
@@ -63,18 +66,111 @@ public sealed class DevMultiplayerTest : MonoBehaviour
             Call(dev, "Weather", NightWeather.StaticStorm);
             Check(weather.Equals(NightTimeManager.Instance.Weather), "client weather action denied");
         }
-        if (role!="host" && NightTimeManager.Instance is { InEpilogue:true } clock && clock.Record.phase==NightTimeManager.Broadcast) finishedFilm=true;
+        if (StoryTest && NightTimeManager.Instance is { CoinIntermissionActive:true } voteClock)
+            Call(voteClock,"ChooseCoin",voteClock.Chapter%2==1);
+        if (role!="host" && NightTimeManager.Instance is { InEpilogue:true } ending && ending.Record.phase==NightTimeManager.Broadcast) finishedFilm=true;
         if (role == "host" || Time.realtimeSinceStartup < nextReport) return;
         nextReport = Time.realtimeSinceStartup + .25f;
         bool ready = obj != null && obj.GetComponent<PlayerController>()?.PresentationReady == true && !NightTransition.BlocksGameplay;
         string report = (ready ? SceneManager.GetActiveScene().name : SceneManager.GetActiveScene().name == "MainMenu" ? "MainMenu" : "loading") + "|" + DevPlay.Active;
-        if (StoryTest && ready) report+="|"+obj.IsOwner+"|"+NightTimeManager.Instance.Record.seed+"|"+NightTimeManager.Instance.Record.phase;
+        if (lockerCheck && ready)
+        {
+            report+="|"+lockerPass+"|"+PowerSystem.Instance.IsPowerOut;
+            if(NightTimeManager.Instance.Chapter==2) report+="|"+FindObjectsByType<ZombieAI>(FindObjectsSortMode.None).Length;
+        }
+        else if (StoryTest && ready)
+        {
+            var clock=NightTimeManager.Instance;
+            report+="|"+obj.IsOwner+"|"+clock.Record.seed+"|"+clock.Record.phase;
+            if(clock.WeatherReserved) report+="|weather="+clock.Weather.Kind+"|hunter="+(FindFirstObjectByType<ZombieAI>()!=null);
+        }
         else if (ready) report += "|" + DevPlay.HiddenFromMonsters(obj) + "|" + DevPlay.IsInvincible(obj) + "|" + (int)NightTimeManager.Instance.Weather.Kind;
         using (var w = new FastBufferWriter(256, Allocator.Temp)) { w.WriteValueSafe(report); manager.CustomMessagingManager.SendNamedMessage("DevTestReport", NetworkManager.ServerClientId, w); }
     }
     void Report(ulong sender, FastBufferReader reader) { reader.ReadValueSafe(out string report); reports[sender] = report; }
     bool Ready(string scene) => SceneManager.GetActiveScene().name == scene && !NightTransition.BlocksGameplay && manager.ConnectedClientsList.Count == 3 &&
         manager.ConnectedClientsList.All(c => c.PlayerObject != null) && reports.Count == 2 && reports.Values.All(r => r.StartsWith(scene + "|True"));
+    IEnumerator LockerSweep()
+    {
+        if (role=="host")
+        {
+            yield return Wait(()=>manager.ConnectedClientsList.Count==3 && reports.Count==2,"locker crew",60);
+            Call(dev,"LaunchNetworkTest","Night1_MultiplayerTest");
+        }
+        yield return Wait(()=>NightTimeManager.Instance && NightTimeManager.Instance.Chapter==1 &&
+            !NightTransition.BlocksGameplay && NightTimeManager.Instance.CurrentPlayer &&
+            NightTimeManager.Instance.CurrentPlayer.PresentationReady,"owned player ready",120);
+        var clock=NightTimeManager.Instance;
+        var actor=clock.CurrentPlayer;
+        var motor=actor.GetComponent<NetworkPlayerMovementState>();
+        var view=actor.playerCamera;
+        var parent=view.parent;
+        var lockers=FindObjectsByType<LockerInteractionNew>(FindObjectsSortMode.None).OrderBy(l=>l.transform.position.x)
+            .ThenBy(l=>l.transform.position.z).ToArray();
+        Check(lockers.Length>=3 && actor.IsOwner,"distinct lockers and owned player");
+        var locker=lockers[role=="host"?0:role=="client1"?1:2];
+        var point=locker.transform.position;
+        var toward=Vector3.ProjectOnPlane(new Vector3(2159,61,1228)-point,Vector3.up).normalized;
+        clock.GetComponent<StoryPresentation>().Cross(point+toward*3+Vector3.up*2);
+        yield return new WaitForSecondsRealtime(1);
+        for(int i=0;i<3;i++)
+        {
+            var position=view.localPosition;
+            locker.Interact();
+            yield return Wait(()=>LockerInteractionNew.LocalPlayerHidden && locker.IsPlayerHidden() &&
+                !motor.MovementEnabled.Value,"hidden with server movement lock",5);
+            Call(locker,"EnterLockerLocal",0); // duplicate delivery cannot replace the saved view
+            yield return new WaitForSecondsRealtime(.2f);
+            locker.Interact();
+            foreach(var other in lockers)other.Interact();
+            yield return Wait(()=>!LockerInteractionNew.LocalPlayerHidden && !locker.IsPlayerHidden() &&
+                motor.MovementEnabled.Value,"exit releases movement",5);
+            yield return new WaitForSecondsRealtime(.25f);
+            Check(view.parent==parent && Vector3.Distance(view.localPosition,position)<.3f &&
+                actor.enabled && (bool)Call(actor,"CanProcessLocalInput"),"view and input restored "+i);
+        }
+        // Hold a real owner pitch until the server observes the animated remote rig.
+        typeof(PlayerController).GetField("verticalRotation",Private).SetValue(actor,62f);
+        actor.GetComponent<OxygenSystem>().SetFlashlightEnabled(true);
+        lockerPass=true;
+        if(role!="host")yield break;
+        yield return Wait(()=>reports.Values.All(v=>v.EndsWith("|True|False")) && reports.Count==2,"remote lockers pass",15);
+        yield return Wait(()=>manager.ConnectedClientsList.All(p=>{
+            var body=p.PlayerObject.GetComponent<PlayerBodyAnimator>();
+            var mount=(Transform)typeof(PlayerBodyAnimator).GetField("lampMount",Private).GetValue(body);
+            var spot=p.PlayerObject.GetComponent<OxygenSystem>().WeatherFlashlight;
+            return mount && spot && Vector3.Distance(mount.TransformPoint(0,0,.124f),spot.transform.position)<.1f;
+        }),"three helmet lamps and beams aligned",8);
+        var bend=typeof(PlayerBodyAnimator).GetField("bend",Private);
+        yield return Wait(()=>manager.ConnectedClientsList.All(c=>
+            c.PlayerObject.GetComponent<PlayerController>().GetCameraPitch()>50f &&
+            (float)bend.GetValue(c.PlayerObject.GetComponent<PlayerBodyAnimator>())>10f),"owner pitch drives all three rigs",8);
+        var elapsed=typeof(NightTimeManager).GetField("totalElapsedTime",Private);
+        elapsed.SetValue(clock,418f);
+        yield return new WaitForSecondsRealtime(.7f);
+        Check(!PowerSystem.Instance.IsPowerOut,"no early outage");
+        yield return Wait(()=>PowerSystem.Instance.IsPowerOut && reports.Values.All(v=>v.EndsWith("|True|True")),"05:00 outage all peers",6);
+        PowerSystem.Instance.RestorePower();
+        elapsed.SetValue(clock,537f);
+        yield return new WaitForSecondsRealtime(2);
+        Check(!PowerSystem.Instance.IsPowerOut && reports.Values.All(v=>v.EndsWith("|True|False")),"repair persists on all peers");
+        NetworkLevelProgression.Instance.TransferToLevel("Night 2",false);
+        yield return Wait(()=>Ready("Night 2"),"locker crew reaches Night 2",110);
+        clock=NightTimeManager.Instance;
+        float outage=clock.Variant%2==0 ? 180 : 60;
+        elapsed.SetValue(clock,outage);
+        yield return Wait(()=>PowerSystem.Instance.IsPowerOut && reports.Values.All(r=>r.EndsWith("|True|0")),"Night 2 outage without Skinwalker",6);
+        PowerSystem.Instance.RestorePower();
+        elapsed.SetValue(clock,outage+56);
+        yield return new WaitForSecondsRealtime(1);
+        Check(!FindFirstObjectByType<ZombieAI>() && reports.Values.All(r=>r.EndsWith("|False|0")),"no early hunt");
+        yield return Wait(()=>FindObjectsByType<ZombieAI>(FindObjectsSortMode.None).Length==1 &&
+            reports.Values.All(r=>r.EndsWith("|False|1")),"one Skinwalker after an hour on all peers",7);
+        using(var w=new FastBufferWriter(1,Allocator.Temp)) manager.CustomMessagingManager.SendNamedMessageToAll("DevTestDone",w);
+        finished=true;
+        Debug.Log("[DevTest] PASS locker and outage sweep");
+        yield return new WaitForSecondsRealtime(1);Application.Quit();
+    }
     IEnumerator StorySweep()
     {
         yield return Wait(()=>manager.ConnectedClientsList.Count==3 && reports.Count==2,"story crew",60);
@@ -93,6 +189,20 @@ public sealed class DevMultiplayerTest : MonoBehaviour
             Check(manager.ConnectedClientsList.All(p=>p.PlayerObject.IsSpawned && p.ClientId==p.PlayerObject.OwnerClientId),"ownership "+n);
             yield return new WaitForSecondsRealtime(1);
             if(n==3 || n==7)Check(FindFirstObjectByType<DrillSystem>()!=null,"drill present "+n);
+            if(n==3 || n==4)
+            {
+                var timer=typeof(NightTimeManager).GetField("totalElapsedTime",Private);
+                timer.SetValue(c,n==3 ? 93f : 32f);
+                yield return Wait(()=>FindFirstObjectByType<ZombieAI>()!=null,"active hunter "+n,5);
+                var hunter=FindFirstObjectByType<ZombieAI>();
+                yield return Wait(()=>Vector3.Distance(hunter.transform.position,hunter.roamDestinationTarget.position)<=20,
+                    "hunter in defense range "+n,40);
+                var window=NightTimeManager.PlanHazards(n,seed)[0];
+                timer.SetValue(c,(float)window.start);
+                yield return Wait(()=>c.WeatherReserved && reports.Values.All(r=>r.EndsWith("|weather="+window.weather+"|hunter=True")),
+                    "shared patrol and weather "+n,8);
+                c.SetDevWeather(default);
+            }
             if(n==6)c.Choose(false);
             if(n==7)
             {
@@ -107,12 +217,14 @@ public sealed class DevMultiplayerTest : MonoBehaviour
             {
                 Check(c.nextSceneName==Scene(n+1),"next destination "+n);
                 c.useCustomEndingTime=true;c.endingSequenceTriggerTime=c.ShiftSeconds+.5f;
+                yield return Wait(()=>c.CoinIntermissionActive,"dawn vote "+n,8);
             }
         }
         var clock=NightTimeManager.Instance;
         // Exercise the real 08:00 boundary including AdvanceHour and EndNight.
         typeof(NightTimeManager).GetField("hourTimer", Private).SetValue(clock,600f);
         typeof(NightTimeManager).GetField("totalElapsedTime", Private).SetValue(clock,600f);
+        yield return Wait(()=>clock.CoinIntermissionActive,"final vote before walk",8);
         yield return Wait(()=>reports.Values.All(r=>r.EndsWith("|"+seed+"|1")),"walk synchronized",25);
         Check(!FindFirstObjectByType<ZombieAI>() && !FindFirstObjectByType<SandStalker>(),"silent surface");
         var player=clock.CurrentPlayer;

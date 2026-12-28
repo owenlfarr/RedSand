@@ -82,7 +82,7 @@ public partial class NightTimeManager
         }
 
         state.Tie = state.Crew > 0 && state.Flip == state.Skip;
-        bool flip = Story ? state.Flip > state.Crew / 2 && inventory.Plasma > 0 : state.Flip > state.Skip || (state.Tie && UnityEngine.Random.Range(0, 2) == 0);
+        bool flip = Story ? state.Flip > state.Crew / 2 : state.Flip > state.Skip || (state.Tie && UnityEngine.Random.Range(0, 2) == 0);
         state.Stage = flip ? RollCoinOutcome(UnityEngine.Random.Range(0, 100)) : CoinStage.Skipped;
         state.SkullVictim = ulong.MaxValue;
         inventory = stockpile != null ? stockpile.Materials : drill != null ? drill.Current : default;
@@ -115,6 +115,12 @@ public partial class NightTimeManager
                 yield return CompleteCampaign(false);
             }
             SetCoinVote(default);
+            yield break;
+        }
+        if (Story && Chapter == 9)
+        {
+            SetCoinVote(default);
+            BeginWalk();
             yield break;
         }
         ContinueAfterNight(false);

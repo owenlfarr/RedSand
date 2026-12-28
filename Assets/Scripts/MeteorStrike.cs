@@ -25,6 +25,15 @@ public sealed class MeteorStrike : MonoBehaviour
     AudioSource audioSource;
     AudioSource flightAudio;
     AudioClip impactClip, flightClip;
+    // All seven rocks use identical deterministic waveforms. Cache one pair
+    // for the session, keeping independent AudioSources for 3D positioning.
+    static AudioClip sharedImpact, sharedFlight;
+    internal static void PrepareAudio()
+    {
+        if (!sharedImpact) sharedImpact = CreateImpactClip();
+        if (!sharedFlight) sharedFlight = CreateFlightClip();
+    }
+    PlayerController localViewer;
     MeteorStrikeEffects effects;
     Vector3 start, finish, impact;
     double began;
@@ -82,8 +91,17 @@ public sealed class MeteorStrike : MonoBehaviour
         audioSource.minDistance = 30;
         audioSource.maxDistance = 3000;
         audioSource.volume = 1;
-        impactClip = CreateImpactClip();
-        flightClip = CreateFlightClip();
+        if (Application.isPlaying)
+        {
+            PrepareAudio();
+            impactClip = sharedImpact;
+            flightClip = sharedFlight;
+        }
+        else
+        {
+            impactClip = CreateImpactClip();
+            flightClip = CreateFlightClip();
+        }
         flightAudio = gameObject.AddComponent<AudioSource>();
         flightAudio.playOnAwake = false;
         flightAudio.loop = true;
@@ -328,8 +346,9 @@ public sealed class MeteorStrike : MonoBehaviour
     void OfferMeteorLook()
     {
         if (lookOfferMade || !IsAirborne) return;
-        var player = manager != null && manager.IsListening ? manager.LocalClient?.PlayerObject?.GetComponent<PlayerController>() : FindFirstObjectByType<PlayerController>();
-        if (IsOutside(player) && player.BeginMeteorLook(this)) lookOfferMade = true;
+        if (!localViewer)
+            localViewer = NightTimeManager.Instance ? NightTimeManager.Instance.CurrentPlayer : FindFirstObjectByType<PlayerController>();
+        if (IsOutside(localViewer) && localViewer.BeginMeteorLook(this)) lookOfferMade = true;
     }
 
     void SetFlightVisible(bool visible)
@@ -346,6 +365,10 @@ public sealed class MeteorStrike : MonoBehaviour
             if (remnant == null) return;
             meteorite = Instantiate(remnant, transform.parent);
             meteorite.name = "Shower fragment";
+            var fragment = Resources.Load<Mesh>("MeteoriteFragment");
+            if (fragment && meteorite.TryGetComponent<MeshFilter>(out var filter)) filter.sharedMesh = fragment;
+            if (meteorite.TryGetComponent<MeshRenderer>(out var renderer))
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             meteorite.transform.localScale *= .38f;
             meteorite.SetActive(false);
             return;
@@ -461,8 +484,8 @@ public sealed class MeteorStrike : MonoBehaviour
     {
         if (showerStrike && meteorite != null) Destroy(meteorite);
         Unbind();
-        if (impactClip != null) { if (Application.isPlaying) Destroy(impactClip); else DestroyImmediate(impactClip); }
-        if (flightClip != null) { if (Application.isPlaying) Destroy(flightClip); else DestroyImmediate(flightClip); }
+        if (impactClip && impactClip != sharedImpact) DestroyImmediate(impactClip);
+        if (flightClip && flightClip != sharedFlight) DestroyImmediate(flightClip);
     }
 
     static AudioClip CreateFlightClip()

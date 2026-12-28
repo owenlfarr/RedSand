@@ -18,7 +18,6 @@ Shader "Hidden/RedSand/OpaqueDistanceFog"
             float _FogStart;
             float _FogEnd;
             float _DustDensity;
-            float _NightHaze;
             float hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
             float noise(float2 p)
             {
@@ -60,16 +59,7 @@ Shader "Hidden/RedSand/OpaqueDistanceFog"
                 float meteorVisible = step(.001,meteor.r);
                 // The mask only exempts existing scene pixels from fog. Never draw
                 // a second colored object over the camera image.
-                float3 ray = mul((float3x3)unity_CameraToWorld, normalize(float3(rayXY, -1)));
-                float horizon = saturate(1.0 - abs(ray.y) * 2.0);
-                float3 air = _FogColor.rgb;
-                if (_NightHaze > .5)
-                {
-                    float2 drift = (_WorldSpaceCameraPos.xz + ray.xz * 64) * .028;
-                    float layer = noise(drift + float2(_Time.y * .035,ray.y * 2));
-                    air *= .58 + .62*horizon + .20*layer;
-                }
-                return float4(lerp(lerp(source.rgb,air,amount),source.rgb,saturate(meteorVisible + meteor.g * (1 - meteorVisible) * (1 - .8 * _DustDensity))),source.a);
+                return float4(lerp(lerp(source.rgb,_FogColor.rgb,amount),source.rgb,saturate(meteorVisible + meteor.g * (1 - meteorVisible) * (1 - .8 * _DustDensity))),source.a);
             }
             ENDCG
         }
