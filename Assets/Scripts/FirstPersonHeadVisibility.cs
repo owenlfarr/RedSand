@@ -17,6 +17,14 @@ public class FirstPersonHeadVisibility : MonoBehaviour
     PlayerController player;
     OxygenSystem oxygen;
     NetworkObject identity;
+    MeshRenderer[] helmetParts;
+    internal void SetHelmetParts(MeshRenderer[] parts) => helmetParts=parts;
+    void HideHelmetParts(bool hide)
+    {
+        if (helmetParts==null) return;
+        foreach (var part in helmetParts)
+            if (part) part.forceRenderingOff=hide;
+    }
     bool initialized;
     bool usingFirstPersonMesh;
 
@@ -120,6 +128,7 @@ public class FirstPersonHeadVisibility : MonoBehaviour
         if (!initialized) BuildMeshes();
         foreach (BodyView body in bodies)
             if (body.renderer != null) body.renderer.sharedMesh = body.firstPersonMesh;
+        HideHelmetParts(true);
         usingFirstPersonMesh = true;
     }
 
@@ -128,6 +137,7 @@ public class FirstPersonHeadVisibility : MonoBehaviour
         if (!usingFirstPersonMesh) return;
         foreach (BodyView body in bodies)
             if (body.renderer != null) body.renderer.sharedMesh = body.fullMesh;
+        HideHelmetParts(false);
         usingFirstPersonMesh = false;
     }
 

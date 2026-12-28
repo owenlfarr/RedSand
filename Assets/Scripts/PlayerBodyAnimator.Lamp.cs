@@ -21,6 +21,7 @@ public partial class PlayerBodyAnimator
         // Bip001 Head has local -X toward the crown, +Y toward the visor.
         lampMount.localPosition=new Vector3(-.156f,.015f,-.204f);
         lampMount.localRotation=Quaternion.LookRotation(Vector3.up,Vector3.left);
+        lampMount.localScale=Vector3.one*.77f;
         var body=visualRoot.GetComponentInChildren<SkinnedMeshRenderer>(true);
         Color rubber=new Color(.075f,.085f,.09f);
         Color titanium=new Color(.46f,.47f,.43f);
@@ -48,6 +49,7 @@ public partial class PlayerBodyAnimator
         Part("Reflector",Vector3.forward*.083f,new Vector3(.109f,.027f,.109f),titanium);
         Part("Shroud",Vector3.forward*.108f,new Vector3(.115f,.012f,.115f),rubber);
         lens=Part("Lens",Vector3.forward*.12f,new Vector3(.091f,.002f,.091f),new Color(.25f,.34f,.38f));
+        GetComponent<FirstPersonHeadVisibility>()?.SetHelmetParts(lampMount.GetComponentsInChildren<MeshRenderer>());
         lens.SetPropertyBlock(null);
         if (!lensGlass)
         {
@@ -59,6 +61,9 @@ public partial class PlayerBodyAnimator
         glowing=!helmetSpot.isActiveAndEnabled;
     }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    internal bool LampAligned { get; private set; }
+#endif
     void AimLamp()
     {
         if (!lampMount || !helmetSpot) return;
@@ -66,6 +71,11 @@ public partial class PlayerBodyAnimator
         // line so animation bob never steers the owner's flashlight controls.
         var aim=transform.rotation*Quaternion.Euler(player.GetCameraPitch(),0,0);
         helmetSpot.transform.SetPositionAndRotation(lampMount.TransformPoint(0,0,.124f),aim);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // Observe the animated skeleton after the pose is applied, before Update restores it.
+        LampAligned=helmetSpot.isActiveAndEnabled &&
+            Vector3.Distance(lampMount.TransformPoint(0,0,.124f),helmetSpot.transform.position)<.01f;
+#endif
         if (glowing==helmetSpot.isActiveAndEnabled) return;
         glowing=helmetSpot.isActiveAndEnabled;
         lensGlass.SetColor("_EmissionColor",glowing?new Color(4.2f,4.5f,5f):Color.black);

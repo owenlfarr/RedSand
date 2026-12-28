@@ -160,6 +160,7 @@ public partial class NightTimeManager
         Vector3 axis = Quaternion.Euler(0, UnityEngine.Random.Range(0f, 360f), 0) * Vector3.forward;
         if (kind == NightWeather.StaticStorm)
         {
+            if (exposedCount == 0) focus = StoryWorld.Home;
             start = new Vector3(min.x, 0, min.y);
             end = new Vector3(max.x, 0, max.y);
         }

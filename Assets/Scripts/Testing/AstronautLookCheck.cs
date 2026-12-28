@@ -103,6 +103,27 @@ public sealed class AstronautLookCheck : MonoBehaviour
             }
         if(feet!=4) throw new Exception("Incomplete frame");
         Debug.Log("[Look] PASS drill feet and deployment");
+        clock.Choose(true);
+        yield return new WaitForSecondsRealtime(1);
+        typeof(NightTimeManager).GetField("nextResponse",Private).SetValue(clock,1f);
+        yield return new WaitForSecondsRealtime(1);
+        if(!clock.InvestigatingField) throw new Exception("Field search did not start");
+        Debug.Log("[Look] PASS survey search on deployment");
+        int wins=0;
+        for(int i=0;i<100;i++) if(BlindLungeMonster.SearchSucceeds(i/100f)) wins++;
+        if(wins!=25 || BlindLungeMonster.SearchSucceeds(.25f)) throw new Exception("Rock probability");
+        Debug.Log("[Look] PASS 25 percent rock band");
+        side.transform.position=point+Vector3.up*4;
+        side.transform.rotation=Quaternion.Euler(-18,0,0);
+        side.farClipPlane=150;
+        var weather=new NightWeatherPresentation(clock.transform);
+        var storm=new WeatherSnapshot { Kind=NightWeather.StaticStorm, Seed=416,
+            Start=point+Vector3.forward*64, End=point+Vector3.forward*64, StartsAt=0, EndsAt=42 };
+        var noise=new System.Random(storm.Seed);
+        for (int i=0;i<4;i++) noise.NextDouble();
+        weather.DrawFrame(storm,.54+noise.NextDouble()*.85,side,true);
+        Capture(side,"lightning");
+        weather.Dispose();
         Application.Quit();
     }
     internal static void Capture(Camera camera,string pose)

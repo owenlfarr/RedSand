@@ -53,7 +53,7 @@ using TMPro;
    var end=BlindLungeMonster.LungeEndpoint(Vector3.zero,new Vector3(100,30,0),10);check(Mathf.Abs(end.magnitude-10)<.001f&&end.y==0,"lunge maximum ten metres, no vertical aim");
    check(BlindLungeMonster.LungeEndpoint(Vector3.zero,Vector3.right*4,10)==Vector3.right*4,"stops at nearby sound");
    check(BlindLungeMonster.SearchDuration==1&&BlindLungeMonster.SearchCooldown==2.5f,"one second search, 2.5 second cooldown");
-   int wins=0;for(int i=0;i<100;i++)if(BlindLungeMonster.SearchSucceeds(i/100f))wins++;check(wins==10&&!BlindLungeMonster.SearchSucceeds(.1f),"exact ten percent search band");
+   int wins=0;for(int i=0;i<100;i++)if(BlindLungeMonster.SearchSucceeds(i/100f))wins++;check(wins==25&&!BlindLungeMonster.SearchSucceeds(.25f),"exact 25 percent search band");
    var velocity=BlindLungeMonster.ThrowVelocity(Vector3.forward);check(velocity.y>0&&velocity.magnitude>25,"throw travels upward and far");
    check(BlindLungeMonster.RockPosition(Vector3.zero,velocity,1).z>20,"rock distracts more than twenty metres away");
    test=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Additive);SceneManager.SetActiveScene(test);

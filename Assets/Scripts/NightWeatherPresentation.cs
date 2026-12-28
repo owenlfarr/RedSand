@@ -297,19 +297,18 @@ internal sealed class NightWeatherPresentation : IDisposable
 
     private void Static(WeatherSnapshot state, float t, bool outside, PlayerController listener)
     {
-        const float period = 4.6f, descent = .52f;
+        const float period = 3.6f, descent = .37f;
         int beat = Mathf.FloorToInt(t / period);
         float age = t - beat * period - (.15f + N(beat, 4) * .85f);
         if (age < 0) return;
         int id = beat * 31;
-        Vector3 impact = StrikeGround(state, N(id, 0), N(id, 1));
-        if (state.Start != state.End && beat % 2 == 0)
-        {
-            Vector3 near = state.StormFocus + new Vector3((N(id, 0) - .5f) * 140f, 0, (N(id, 1) - .5f) * 140f);
-            near.x = Mathf.Clamp(near.x, state.Start.x, state.End.x);
-            near.z = Mathf.Clamp(near.z, state.Start.z, state.End.z);
-            impact = NightTimeManager.WeatherGround(near);
-        }
+        // Spread strikes around the shared crew focus instead of scattering them
+        // over kilometres of terrain beyond the 150 m gameplay camera.
+        Vector3 focus = state.Start == state.End ? state.Start : state.StormFocus;
+        float angle = beat*137.5f + N(0,3)*360f;
+        float radius = state.Start == state.End ? 14f : 62f + 27f*N(id,1);
+        Vector3 impact = NightTimeManager.WeatherGround(focus +
+            Quaternion.Euler(0,angle,0)*Vector3.forward*radius);
         float distance = Vector3.Distance(cameraPosition, impact);
         float arrival = descent + Mathf.Clamp(distance / 343f, .035f, 2.25f);
         float strength = Mathf.Lerp(.18f, 1f, 1f / (1f + distance / 125f)) * (outside ? 1f : .43f);
@@ -322,15 +321,30 @@ internal sealed class NightWeatherPresentation : IDisposable
             if (listener != null) listener.ShakeFromThunder(strength);
         }
 
-        if (age > descent + .25f) return;
+        if (age > descent + .55f) return;
         float after = Mathf.Max(0, age - descent);
-        float flash = age < descent ? .8f : Mathf.Exp(-after * 12f);
+        float flash = age < descent ? .8f : Mathf.Exp(-after * 6f);
         if (outside && age >= descent)
         {
             tint.color = new Color(.60f, .71f, .95f, flash * strength * .32f);
             LightWeather(impact + Vector3.up * 12, new Color(.68f, .8f, 1f), 18f * flash, 145f);
         }
 
+        DrawBolt(impact,id,age,descent,flash);
+        if (state.Start!=state.End)
+        {
+            // Secondary forks occupy complementary sight lines. All peers use
+            // the same strike directions, seed and time, even on late arrival.
+            for (int fork=1;fork<=2;fork++)
+            {
+                var point=focus+Quaternion.Euler(0,angle+120*fork,0)*Vector3.forward*(radius+6f);
+                DrawBolt(NightTimeManager.WeatherGround(point),id+41*fork,age,descent,flash*.77f);
+            }
+        }
+    }
+
+    void DrawBolt(Vector3 impact,int id,float age,float descent,float flash)
+    {
         const int segments = 24;
         float progress = Mathf.Clamp01(age / descent);
         float head = segments * progress * (.7f + .3f * progress);
@@ -342,8 +356,8 @@ internal sealed class NightWeatherPresentation : IDisposable
             Vector3 point = Vector3.Lerp(cloud, impact, f) + Mathf.Sin(f * Mathf.PI) * 13f *
                 new Vector3(N(id+j, 2)-.5f, 0, N(id+j, 3)-.5f);
             Vector3 tip = Vector3.Lerp(previous, point, Mathf.Clamp01(head - j + 1));
-            Streak(previous, tip, .57f, new Color(.4f, .58f, 1f, flash * .45f));
-            Streak(previous, tip, .17f, new Color(.91f, .96f, 1f, flash));
+            Streak(previous, tip, 1.02f, new Color(.4f, .58f, 1f, flash * .6f));
+            Streak(previous, tip, .29f, new Color(.91f, .96f, 1f, flash));
             if (j % 5 == 0 && head > j)
             {
                 Vector3 elbow = point + new Vector3((N(id+j, 5)-.5f)*20f,-5f,4f);

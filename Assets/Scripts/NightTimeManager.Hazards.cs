@@ -37,9 +37,9 @@ public partial class NightTimeManager
         // for the solar repair on 6 and the bunker passes on 8 and 9.
         switch (chapter)
         {
-            case 3: Storm(220,295); Outage(40,390,475); break;
-            case 4: Storm(255,315); Outage(55,395,465); break;
-            case 5: Storm(170,220); Outage(60,290,335); Storm(455,515); break;
+            case 3: Storm(180,295); Outage(40,390,475); if (rng.Next(100)<25) Storm(500,545); break;
+            case 4: Storm(255,335); Outage(55,395,465); if (rng.Next(100)<35) Storm(500,545); break;
+            case 5: Storm(155,225); Outage(60,290,335); if (rng.Next(100)<80) Storm(455,535); break;
             case 6: Storm(210,275); Outage(70,345,395); Storm(455,520); break;
             case 7: Storm(60,100); Outage(75,240,295); Storm(375,470); break;
             case 8: Storm(52,95); Outage(85,165,205); Storm(335,372); Storm(475,530); break;
@@ -47,6 +47,32 @@ public partial class NightTimeManager
                     Outage(65,375,410); Storm(505,535); break;
         }
         return plan;
+    }
+
+    internal bool CanPlayRandomPA
+    {
+        get
+        {
+            float t=ShiftSeconds;
+            if (!Story || !Authority || InEpilogue || t<50 || t>555 || WeatherReserved ||
+                t<quietUntil || t<recoveryUntil || rush && rush.IsEventActive() ||
+                solar && solar.IsFlareActive || !PowerSystem.Instance || PowerSystem.Instance.IsPowerOut ||
+                hazards==null || nextHazard<hazards.Count && hazards[nextHazard].start<=t+12 ||
+                MeteorStrike.IsFlyingIn(gameObject.scene)) return false;
+            // Keep PA noise out of locker cues, Walker observations and the
+            // scripted midnight screech. Skipping a roll never queues a burst.
+            return Chapter switch
+            {
+                3 => t<300 || t>380,
+                4 => t>245,
+                5 => Flag(First) && (t<370 || t>430),
+                6 => t>150 && (t<290 || t>350),
+                7 => t<115 || t>170 && (t<290 || t>350),
+                8 => t<95 || t>150 && (t<255 || t>320),
+                9 => t<160 || t>250 && (t<450 || t>490),
+                _ => false
+            };
+        }
     }
 
     List<HazardWindow> hazards;

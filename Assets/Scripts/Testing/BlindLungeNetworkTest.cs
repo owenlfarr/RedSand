@@ -73,7 +73,7 @@ using Unity.Netcode.Transports.UTP;
   yield return Wait(()=>reports.ContainsKey(clientId)&&reports[clientId].replies>=2&&reports[clientId].result<=1,"search result returns only to requesting client",3);
   Check(monster.LocalSearchReplies==0,"client search result never appears on host HUD");
   Check(reports[clientId].rocks==other.PlayerObject.GetComponent<NetworkPlayerMovementState>().CarriedDistractionRocks.Value,"rock inventory replicated from server");
-  Check(other.PlayerObject.GetComponent<NetworkPlayerMovementState>().CarriedDistractionRocks.Value==1,"completed held search awards one rock from successful ten-percent roll");
+  Check(other.PlayerObject.GetComponent<NetworkPlayerMovementState>().CarriedDistractionRocks.Value==1,"completed held search awards one rock from successful 25-percent roll");
   ResetMonster(new Vector3(80,0,23));Stage.Value=3;
   yield return Wait(()=>monster.LocalRockImpacts>=1,"client throw lands on authoritative host",6);
   yield return Wait(()=>reports[clientId].launches==1&&reports[clientId].impacts==1,"client and host share one projectile and one impact",3);

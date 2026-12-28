@@ -98,7 +98,7 @@ public partial class NightTimeManager : NetworkBehaviour
     {
         if (Story) StartStory();
         if (Story && (Chapter == 4 || Chapter == 9)) gameObject.AddComponent<HorizonWalker>();
-        if (Story ? Chapter == 5 : PAScreecher.SupportsNight(gameObject.scene.name))
+        if (Story ? Chapter >= 3 : PAScreecher.SupportsNight(gameObject.scene.name))
             CustomNight.ApplyScreecher(gameObject.AddComponent<PAScreecher>());
         CrewStressMonitor.Install();
         if (!IsNetworkSessionActive())
